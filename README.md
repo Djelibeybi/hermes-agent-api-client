@@ -216,8 +216,10 @@ arguments raise a non-retryable `HermesTransportError` before anything is sent.
 Hermes refusals raise `HermesAuthenticationError` for status 401 or 403, or
 `HermesHttpStatusError` for others: 400, 404, and 409 are not retryable, and 503 is.
 
-The client never repeats an answer. After a retryable `HermesTransportError`, Hermes
-may already have applied it, so check the stream before you send it again.
+The client never repeats an answer. An injected HTTP client's own `auth` is not
+applied to it, because an authentication flow could send it again. After a
+retryable `HermesTransportError`, Hermes may already have applied the answer, so
+check the stream before you send it again.
 
 The stream stays open while Hermes waits. It can be left unread for as long as
 needed, and different asyncio tasks can read and close it in turn. The 45-second

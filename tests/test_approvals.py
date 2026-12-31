@@ -592,6 +592,37 @@ async def test_cancelled_answer_stays_cancelled_and_private() -> None:
     assert "canary" not in _traceback_text(caught.value)
 
 
+@pytest.mark.parametrize(
+    "client_auth",
+    [httpx.DigestAuth("user", "password"), httpx.BasicAuth("user", "password")],
+    ids=["digest", "basic"],
+)
+async def test_injected_client_auth_never_applies_to_an_answer(
+    client_auth: httpx.Auth,
+) -> None:
+    """A shared client's own auth cannot replay an answer or replace the bearer."""
+    authorizations: list[str] = []
+
+    def challenge(request: httpx.Request) -> httpx.Response:
+        authorizations.append(request.headers["Authorization"])
+        return httpx.Response(
+            401,
+            request=request,
+            headers={"www-authenticate": 'Digest realm="r", nonce="n", qop="auth"'},
+        )
+
+    async with (
+        httpx.AsyncClient(
+            transport=httpx.MockTransport(challenge), auth=client_auth
+        ) as http_client,
+        HermesAgentApiClient(_BASE_URL, _BEARER, http_client=http_client) as client,
+    ):
+        with pytest.raises(HermesAuthenticationError):
+            await client.respond_to_approval(_RUN_ID, ApprovalChoice.ONCE)
+
+    assert authorizations == [f"Bearer {_BEARER}"]
+
+
 async def test_answer_requires_an_active_client() -> None:
     """An inactive client refuses the call without retaining its arguments."""
     client = HermesAgentApiClient(_BASE_URL, _BEARER)

@@ -622,6 +622,8 @@ async def _respond_to_approval(  # noqa: PLR0913 - bindings plus one answer
                 _operation_url(base_url, f"/v1/runs/{run_id}/approval"),
                 headers={**headers, "Content-Type": "application/json"},
                 content=body,
+                # An injected client's auth flow could repeat the answer.
+                auth=None,
                 timeout=_APPROVAL_REQUEST_TIMEOUT,
                 follow_redirects=False,
             ) as response,
