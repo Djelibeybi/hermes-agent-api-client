@@ -828,10 +828,12 @@ async def test_duplicate_approved_chat_members_fail_before_materialization(
         members = (
             (
                 "choices",
-                "["
-                '{"delta":{"content":"kept"},'
-                f'"delta":{duplicate},"finish_reason":null'
-                "}]",
+                (
+                    "["
+                    '{"delta":{"content":"kept"},'
+                    f'"delta":{duplicate},"finish_reason":null'
+                    "}]"
+                ),
             ),
         )
     elif path == "delta-content":
@@ -839,9 +841,11 @@ async def test_duplicate_approved_chat_members_fail_before_materialization(
         members = (
             (
                 "choices",
-                "["
-                f'{{"delta":{{"content":"kept","content":{duplicate}}},'
-                '"finish_reason":null}]',
+                (
+                    "["
+                    f'{{"delta":{{"content":"kept","content":{duplicate}}},'
+                    '"finish_reason":null}]'
+                ),
             ),
         )
     else:
@@ -849,10 +853,12 @@ async def test_duplicate_approved_chat_members_fail_before_materialization(
         members = (
             (
                 "choices",
-                "["
-                '{"delta":{"content":"kept"},'
-                f'"finish_reason":null,"finish_reason":{duplicate}'
-                "}]",
+                (
+                    "["
+                    '{"delta":{"content":"kept"},'
+                    f'"finish_reason":null,"finish_reason":{duplicate}'
+                    "}]"
+                ),
             ),
         )
     record = raw_json_object_sse_record(members)
@@ -892,8 +898,10 @@ async def test_duplicates_inside_ignored_additive_objects_remain_compatible() ->
             (
                 (
                     "choices",
-                    '[{"delta":{"content":"kept"},"finish_reason":null,'
-                    '"logprobs":{"a":1,"a":2}}]',
+                    (
+                        '[{"delta":{"content":"kept"},"finish_reason":null,'
+                        '"logprobs":{"a":1,"a":2}}]'
+                    ),
                 ),
             ),
         ),
@@ -902,8 +910,10 @@ async def test_duplicates_inside_ignored_additive_objects_remain_compatible() ->
             (
                 (
                     "choices",
-                    '[{"delta":{"content":"kept","future":{"a":1,"a":2}},'
-                    '"finish_reason":null}]',
+                    (
+                        '[{"delta":{"content":"kept","future":{"a":1,"a":2}},'
+                        '"finish_reason":null}]'
+                    ),
                 ),
             ),
         ),
@@ -913,8 +923,10 @@ async def test_duplicates_inside_ignored_additive_objects_remain_compatible() ->
                 ("choices", '[{"delta":{"content":"kept"},"finish_reason":null}]'),
                 (
                     "usage",
-                    '{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2,'
-                    '"future":{"a":1,"a":2}}',
+                    (
+                        '{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2,'
+                        '"future":{"a":1,"a":2}}'
+                    ),
                 ),
             ),
         ),
@@ -1490,15 +1502,19 @@ async def test_terminal_metadata_is_root_scoped_and_additive_data_is_discarded()
         (
             (
                 "choices",
-                '[{"delta":{},"finish_reason":"length",'
-                '"partial":false,"error_code":"agent_error"}]',
+                (
+                    '[{"delta":{},"finish_reason":"length",'
+                    '"partial":false,"error_code":"agent_error"}]'
+                ),
             ),
             (
                 "hermes",
-                '{"completed":false,"failed":false,"partial":true,'
-                '"error_code":"output_truncated",'
-                '"raw":{"partial":false,"partial":true},'
-                '"error":{"message":"ignored","message":"still-ignored"}}',
+                (
+                    '{"completed":false,"failed":false,"partial":true,'
+                    '"error_code":"output_truncated",'
+                    '"raw":{"partial":false,"partial":true},'
+                    '"error":{"message":"ignored","message":"still-ignored"}}'
+                ),
             ),
             ("completed", "true"),
             ("failed", "true"),

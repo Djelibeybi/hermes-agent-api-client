@@ -912,8 +912,10 @@ async def test_injected_client_survives_public_stream_early_close() -> None:
     session_key = "early-close-reuse-session-key-canary"
     response_stream = TrackingAsyncByteStream(
         (
-            b'data: {"choices":[{"index":0,"delta":{"content":"hello"},'
-            b'"finish_reason":null}]}\n\n',
+            (
+                b'data: {"choices":[{"index":0,"delta":{"content":"hello"},'
+                b'"finish_reason":null}]}\n\n'
+            ),
         )
     )
     requests: list[httpx.Request] = []
@@ -1251,8 +1253,10 @@ async def test_completed_and_closed_streams_retain_no_session_values(
     canaries = (session_id, session_key, _BEARER_KEY_CANARY)
     response_stream = TrackingAsyncByteStream(
         (
-            b'data: {"choices":[{"index":0,"delta":{"content":"hello"},'
-            b'"finish_reason":null}]}\n\n',
+            (
+                b'data: {"choices":[{"index":0,"delta":{"content":"hello"},'
+                b'"finish_reason":null}]}\n\n'
+            ),
             b"data: [DONE]\n\n",
         )
     )
@@ -1955,11 +1959,13 @@ async def test_capability_status_failure_precedes_response_close_cancellation() 
     [
         (b"capability-malformed-json-canary", "capability-malformed-json-canary"),
         (
-            b'{"object":"hermes.api_server.capabilities",'
-            b'"platform":"hermes-agent","model":"hermes-agent",'
-            b'"auth":"capability-invalid-shape-canary",'
-            b'"features":{"chat_completions":true,'
-            b'"chat_completions_streaming":true}}',
+            (
+                b'{"object":"hermes.api_server.capabilities",'
+                b'"platform":"hermes-agent","model":"hermes-agent",'
+                b'"auth":"capability-invalid-shape-canary",'
+                b'"features":{"chat_completions":true,'
+                b'"chat_completions_streaming":true}}'
+            ),
             "capability-invalid-shape-canary",
         ),
     ],
@@ -2046,11 +2052,13 @@ async def test_capability_protocol_failure_precedes_response_close_failure(
             "capability-malformed-cancellation-body-canary",
         ),
         (
-            b'{"object":"hermes.api_server.capabilities",'
-            b'"platform":"hermes-agent","model":"hermes-agent",'
-            b'"auth":"capability-invalid-cancellation-shape-canary",'
-            b'"features":{"chat_completions":true,'
-            b'"chat_completions_streaming":true}}',
+            (
+                b'{"object":"hermes.api_server.capabilities",'
+                b'"platform":"hermes-agent","model":"hermes-agent",'
+                b'"auth":"capability-invalid-cancellation-shape-canary",'
+                b'"features":{"chat_completions":true,'
+                b'"chat_completions_streaming":true}}'
+            ),
             "capability-invalid-cancellation-shape-canary",
         ),
     ],
@@ -2631,8 +2639,10 @@ async def test_stream_response_close_cancellation_preserves_identity() -> None:
     cancellation = asyncio.CancelledError("stream-close-cancellation")
     response_stream = TrackingAsyncByteStream(
         (
-            b'data: {"choices":[{"index":0,"delta":{"content":"hello"},'
-            b'"finish_reason":null}]}\n\n',
+            (
+                b'data: {"choices":[{"index":0,"delta":{"content":"hello"},'
+                b'"finish_reason":null}]}\n\n'
+            ),
         ),
         close_failure=cancellation,
     )
@@ -3007,8 +3017,10 @@ async def test_closing_public_stream_immediately_closes_delegated_response() -> 
     """Early public stream closure releases its delegated response immediately."""
     response_stream = TrackingAsyncByteStream(
         (
-            b'data: {"choices":[{"index":0,"delta":{"content":"hello"},'
-            b'"finish_reason":null}]}\n\n',
+            (
+                b'data: {"choices":[{"index":0,"delta":{"content":"hello"},'
+                b'"finish_reason":null}]}\n\n'
+            ),
         )
     )
 

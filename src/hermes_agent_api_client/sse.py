@@ -108,7 +108,7 @@ def _decode_utf8_safely(
 def _map_terminal_event(  # noqa: C901, PLR0911 - closed total matrix exits per row
     finish_reason: str | None,
     metadata: _TerminalMetadata,
-) -> TerminalEvent | None | object:
+) -> TerminalEvent | object | None:
     """Map only the locked total terminal rows into closed public values."""
     missing = _MISSING_JSON_MEMBER
     if finish_reason is None:

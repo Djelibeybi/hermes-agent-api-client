@@ -107,10 +107,8 @@ async def converse(
 ) -> None:
     async for event in client.stream_chat_events(request):
         if isinstance(event, ApprovalRequestEvent):
-            allowed = (
-                ApprovalChoice.ONCE in event.choices
-                and await ask_user(event.description)
-            )
+            offered = ApprovalChoice.ONCE in event.choices
+            allowed = offered and await ask_user(event.description)
             await client.respond_to_approval(
                 event.run_id,
                 ApprovalChoice.ONCE if allowed else ApprovalChoice.DENY,
