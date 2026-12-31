@@ -148,6 +148,8 @@ stream stays open while Hermes waits.
 Additive upstream data is ignored. Unrecognised wire fields, model reasoning
 (`reasoning_content`), and events with an unrecognised name, such as
 `hermes.status`, yield no event and are never exposed.
+The exception is the `[DONE]` marker, which is reserved for unnamed, empty, or
+`message` events: under any other event name it raises `HermesProtocolError`.
 
 Public failures derive from `HermesContractError` and expose only safe
 `category`, `status_code`, and `retryable` metadata. `HermesIdentityError` and
