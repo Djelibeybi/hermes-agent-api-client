@@ -739,7 +739,11 @@ def test_stream_vocabulary_is_closed_immutable_and_text_safe() -> None:
             tool_name="home_assistant",
             status=hermes_api.ToolProgressStatus.RUNNING,
         ),
-        ApprovalRequestEvent(run_id="chatcmpl-contract-001"),
+        ApprovalRequestEvent(
+            run_id="chatcmpl-contract-001",
+            description="Unlock the front door",
+            choices=(hermes_api.ApprovalChoice.ONCE,),
+        ),
         UsageEvent(input_tokens=2, output_tokens=3, total_tokens=5),
         KeepaliveEvent(),
         TerminalEvent(outcome=TerminalOutcome.SUCCESS),

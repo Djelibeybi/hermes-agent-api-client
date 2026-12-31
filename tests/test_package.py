@@ -220,6 +220,7 @@ def test_public_exports_are_exact() -> None:
     import hermes_agent_api_client  # noqa: PLC0415
 
     assert set(hermes_agent_api_client.__all__) == {
+        "ApprovalChoice",
         "ApprovalRequestEvent",
         "AssistantDeltaEvent",
         "HermesAgentApiClient",
@@ -231,6 +232,8 @@ def test_public_exports_are_exact() -> None:
         "HermesHttpStatusError",
         "HermesIdentityError",
         "HermesProtocolError",
+        "HermesToolset",
+        "HermesToolsets",
         "HermesTransportError",
         "KeepaliveEvent",
         "TerminalFailureReason",

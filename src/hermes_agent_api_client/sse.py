@@ -8,7 +8,6 @@ import json
 from typing import TYPE_CHECKING, Never, Protocol, cast, runtime_checkable
 
 from .models import (
-    ApprovalRequestEvent,
     AssistantDeltaEvent,
     HermesEvent,
     KeepaliveEvent,
@@ -201,7 +200,7 @@ def _map_terminal_event(  # noqa: C901, PLR0911 - closed total matrix exits per 
 
 
 def _decode_approval_request(document: object) -> tuple[HermesEvent, ...] | None:
-    """Translate one approval request into its bounded run identifier."""
+    """Translate one approval request into its bounded public facts."""
     projected = _project_approval_request_object(document)
     document = None
     if projected is None:
@@ -210,7 +209,7 @@ def _decode_approval_request(document: object) -> tuple[HermesEvent, ...] | None
     projected = None
     if approval is None:
         return None
-    return (ApprovalRequestEvent(run_id=approval.run_id),)
+    return (approval,)
 
 
 def _decode_application_record(  # noqa: C901, PLR0911 - invalid wire shapes exit locally

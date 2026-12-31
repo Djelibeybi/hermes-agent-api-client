@@ -1,0 +1,48 @@
+{
+  "object": "list",
+  "platform": "api_server",
+  "data": [
+    {
+      "name": "web",
+      "label": "\ud83d\udd0d Web Search & Scraping",
+      "description": "web_search, web_extract",
+      "enabled": true,
+      "configured": false,
+      "tools": [
+        "web_extract",
+        "web_search"
+      ]
+    },
+    {
+      "name": "file",
+      "label": "\ud83d\udcc1 File Operations",
+      "description": "read, write, patch, search",
+      "enabled": true,
+      "configured": true,
+      "tools": [
+        "patch",
+        "read_file",
+        "search_files",
+        "write_file"
+      ]
+    },
+    {
+      "name": "x_search",
+      "label": "\ud83d\udc26 X (Twitter) Search",
+      "description": "x_search (requires xAI OAuth or XAI_API_KEY)",
+      "enabled": false,
+      "configured": false,
+      "tools": [
+        "x_search"
+      ]
+    },
+    {
+      "name": "stt",
+      "label": "\ud83c\udf99\ufe0f Speech-to-Text",
+      "description": "voice transcription (gateway voice messages + voice mode)",
+      "enabled": false,
+      "configured": true,
+      "tools": []
+    }
+  ]
+}

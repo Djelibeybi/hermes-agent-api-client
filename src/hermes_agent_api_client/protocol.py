@@ -17,8 +17,12 @@ from pydantic import (
 )
 
 from .models import (
+    ApprovalChoice,
+    ApprovalRequestEvent,
     FailureCategory,
     HermesCapabilities,
+    HermesToolset,
+    HermesToolsets,
     _require_lifecycle_text,  # pyright: ignore[reportPrivateUsage]
 )
 
@@ -197,7 +201,11 @@ def _last_member_value(value: _JsonObjectPairs, member_name: str) -> object:
 
 
 _TOOL_PROGRESS_MEMBERS = frozenset(("toolCallId", "tool", "status"))
-_APPROVAL_REQUEST_MEMBERS = frozenset(("run_id",))
+_APPROVAL_REQUEST_MEMBERS = frozenset(
+    ("run_id", "request_id", "execution_generation", "description", "choices")
+)
+_TOOLSET_LISTING_MEMBERS = frozenset(("object", "platform", "data"))
+_TOOLSET_MEMBERS = frozenset(("name", "enabled", "configured", "tools"))
 _CHAT_CHUNK_MEMBERS = frozenset(("choices", "usage"))
 _CHOICE_MEMBERS = frozenset(("delta", "finish_reason"))
 _DELTA_MEMBERS = frozenset(("role", "content"))
@@ -261,13 +269,13 @@ def _project_choice_element(value: object) -> object:
     )
 
 
-def _project_choices_member(value: object) -> object:
-    """Project the approved choices array element-wise."""
+def _project_array(value: object, project: _JsonProjector) -> object:
+    """Project one approved array element-wise."""
     if not isinstance(value, list):
         return _materialize_member(value)
     projected: list[object] = []
     for item in cast("list[object]", value):
-        element = _project_choice_element(item)
+        element = project(item)
         if element is _PROJECTION_FAILURE:
             return _PROJECTION_FAILURE
         projected.append(element)
@@ -275,8 +283,16 @@ def _project_choices_member(value: object) -> object:
 
 
 _CHAT_CHUNK_NESTED: Mapping[str, _JsonProjector] = {
-    "choices": _project_choices_member,
+    "choices": lambda value: _project_array(value, _project_choice_element),
     "usage": lambda value: _project_nested_object(value, _USAGE_MEMBERS),
+}
+
+
+_TOOLSET_LISTING_NESTED: Mapping[str, _JsonProjector] = {
+    "data": lambda value: _project_array(
+        value,
+        lambda item: _project_nested_object(item, _TOOLSET_MEMBERS),
+    ),
 }
 
 
@@ -318,14 +334,46 @@ def _project_tool_progress_object(  # pyright: ignore[reportUnusedFunction]
     return cast("dict[str, object]", projected)
 
 
+_APPROVAL_CHOICES: Mapping[str, ApprovalChoice] = {
+    choice.value: choice for choice in ApprovalChoice
+}
+
+
+def _project_approval_choices(value: object) -> object:
+    """Keep the offered one-use answers and drop every other array element."""
+    if not isinstance(value, list):
+        return _PROJECTION_FAILURE
+    return tuple(
+        _APPROVAL_CHOICES[item]
+        for item in cast("list[object]", value)
+        if isinstance(item, str) and item in _APPROVAL_CHOICES
+    )
+
+
+def _project_present_member(value: object) -> object:
+    """Refuse an explicit null where only omission means absence."""
+    return _PROJECTION_FAILURE if value is None else _materialize_member(value)
+
+
+_APPROVAL_REQUEST_NESTED: Mapping[str, _JsonProjector] = {
+    "request_id": _project_present_member,
+    "execution_generation": _project_present_member,
+    "choices": _project_approval_choices,
+}
+
+
 def _project_approval_request_object(  # pyright: ignore[reportUnusedFunction]
     value: object,
 ) -> dict[str, object] | None:
-    """Project the unique approval run identifier and discard all other data."""
+    """Project the unique approved approval facts and discard all other data."""
     if not isinstance(value, _JsonObjectPairs):
         return None
 
-    projected = _project_approved_members(value, _APPROVAL_REQUEST_MEMBERS)
+    projected = _project_approved_members(
+        value,
+        _APPROVAL_REQUEST_MEMBERS,
+        _APPROVAL_REQUEST_NESTED,
+    )
     if projected is _PROJECTION_FAILURE:
         return None
     return cast("dict[str, object]", projected)
@@ -483,13 +531,17 @@ class _ToolProgressWire(_WireModel):
         return _require_lifecycle_text(value)
 
 
-class _ApprovalRequestWire(_WireModel):
-    run_id: str
+class _ToolsetWire(_WireModel):
+    name: str
+    enabled: bool
+    configured: bool
+    tools: list[str]
 
-    @field_validator("run_id", mode="before")
-    @classmethod
-    def _require_exact_lifecycle_text(cls, value: object) -> str:
-        return _require_lifecycle_text(value)
+
+class _ToolsetListingWire(_WireModel):
+    object: Literal["list"]
+    platform: Literal["api_server"]
+    data: list[_ToolsetWire]
 
 
 class _DeltaWire(_WireModel):
@@ -633,6 +685,39 @@ def _parse_capabilities(
     return (capabilities, None)
 
 
+def _parse_toolsets(  # pyright: ignore[reportUnusedFunction]
+    value: object,
+) -> HermesToolsets | None:
+    """Reduce one toolset listing to its approved facts, or report a failure.
+
+    Display text and envelope members are never retained.
+    """
+    if not isinstance(value, _JsonObjectPairs):
+        return None
+    projected = _project_approved_members(
+        value,
+        _TOOLSET_LISTING_MEMBERS,
+        _TOOLSET_LISTING_NESTED,
+    )
+    if projected is _PROJECTION_FAILURE:
+        return None
+    try:
+        listing = _ToolsetListingWire.model_validate(projected)
+        return HermesToolsets(
+            toolsets=tuple(
+                HermesToolset(
+                    name=row.name,
+                    enabled=row.enabled,
+                    configured=row.configured,
+                    tools=tuple(row.tools),
+                )
+                for row in listing.data
+            )
+        )
+    except ValidationError:
+        return None
+
+
 def _parse_tool_progress(  # pyright: ignore[reportUnusedFunction]
     value: object,
 ) -> _ToolProgressWire | None:
@@ -645,10 +730,10 @@ def _parse_tool_progress(  # pyright: ignore[reportUnusedFunction]
 
 def _parse_approval_request(  # pyright: ignore[reportUnusedFunction]
     value: object,
-) -> _ApprovalRequestWire | None:
+) -> ApprovalRequestEvent | None:
     """Parse one approval request without retaining wire validation details."""
     try:
-        return _ApprovalRequestWire.model_validate(value)
+        return ApprovalRequestEvent.model_validate(value)
     except ValidationError:
         return None
 

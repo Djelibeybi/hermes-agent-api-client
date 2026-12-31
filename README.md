@@ -1,8 +1,8 @@
 # Hermes Agent API Client
 
 Hermes Agent API Client is a typed async Python client for authenticated
-capability discovery and streaming Chat Completions from the Hermes Agent API
-Server. The package requires Python 3.13 or later.
+capability and toolset discovery, streaming Chat Completions, and tool approvals
+from the Hermes Agent API Server. The package requires Python 3.13 or later.
 
 ## Installation
 
@@ -87,12 +87,46 @@ async def discover_hermes(base_url: str, bearer_key: str) -> str:
     return capabilities.model
 ```
 
+A turn that needs permission to use a tool pauses until it is answered. Read the
+`ApprovalRequestEvent`, ask the user, then answer it while the stream stays open:
+
+```python
+from collections.abc import Awaitable, Callable
+
+from hermes_agent_api_client import (
+    ApprovalChoice,
+    ApprovalRequestEvent,
+    HermesAgentApiClient,
+)
+
+
+async def converse(
+    client: HermesAgentApiClient,
+    request: dict[str, object],
+    ask_user: Callable[[str], Awaitable[bool]],
+) -> None:
+    async for event in client.stream_chat_events(request):
+        if isinstance(event, ApprovalRequestEvent):
+            allowed = (
+                ApprovalChoice.ONCE in event.choices
+                and await ask_user(event.description)
+            )
+            await client.respond_to_approval(
+                event.run_id,
+                ApprovalChoice.ONCE if allowed else ApprovalChoice.DENY,
+                request_id=event.request_id,
+                execution_generation=event.execution_generation,
+            )
+```
+
 ## Supported contract
 
 The package supports only these Hermes operations:
 
 - `GET /v1/capabilities` through `probe_capabilities()`.
+- `GET /v1/toolsets` through `probe_toolsets()`.
 - Streaming `POST /v1/chat/completions` through `stream_chat_events()`.
+- `POST /v1/runs/{run_id}/approval` through `respond_to_approval()`.
 
 The exact OpenAI-compatible request document remains a caller-owned mapping;
 the client does not define additional request-model semantics.
@@ -125,6 +159,21 @@ whitespace. Strict validation requires an actual string containing 1 through
 255 Unicode code points and at least one non-whitespace code point; empty,
 whitespace-only, non-string, and over-limit values are rejected.
 
+### Toolsets
+
+`probe_toolsets()` returns an immutable `HermesToolsets` value whose `toolsets`
+tuple holds one `HermesToolset` for each entry, in the server's order. Each has
+only `name`, `enabled`, `configured`, and `tools`. Toolset and tool names contain
+1 through 64 characters with no whitespace or control characters, and one invalid
+name rejects the whole response. Labels and descriptions are never retained.
+Repeated toolset names are kept as received, so the caller can detect them.
+
+The probe shares the capability probe's 10-second deadline and failure types, with
+a response limit of 256 KiB. A server without the endpoint raises
+`HermesHttpStatusError` with status 404 or 405 and `retryable=False`.
+
+### Stream events
+
 The stream yields immutable `AssistantDeltaEvent`, `ToolProgressEvent`,
 `ApprovalRequestEvent`, `UsageEvent`, `KeepaliveEvent`, and `TerminalEvent`
 values. Terminal outcomes are `success`, `length`, `cancelled`, or
@@ -140,10 +189,45 @@ its turn limit and answered with a wrap-up, so the streamed text is still usable
 A `cancelled` outcome means that Hermes reported an interrupted or unfinished
 turn, and it carries no failure reason.
 
-An `ApprovalRequestEvent` means that the turn is blocked until someone resolves a
-pending tool approval. It exposes only `run_id`, which addresses the Hermes
-`/v1/runs/{run_id}` endpoints. This package does not resolve approvals, and the
-stream stays open while Hermes waits.
+### Tool approvals
+
+An `ApprovalRequestEvent` means that the turn is blocked until someone answers a
+pending tool approval. It exposes only these fields:
+
+- `run_id` and `request_id`: 1 through 256 visible ASCII characters that are safe
+  as one URL path segment. Path shapes, `.`, `?`, `#`, and `%` are rejected.
+  `request_id` is `None` only when Hermes omits it.
+- `execution_generation`: a non-negative integer, or `None` only when Hermes omits
+  it.
+- `description`: the text that Hermes has already redacted. It can contain newlines
+  and tabs but no other control characters. It has no length limit of its own, only
+  the stream's limit of 65,536 characters for each event, and it is never shortened.
+  A caller that cannot present the whole text should deny the approval.
+- `choices`: the offered `ApprovalChoice` values, `ONCE` and `DENY`. Hermes also
+  offers `session` and `always`, which this package omits deliberately.
+
+The command, effect, file changes, and every other member are never exposed. The
+`repr` and `str` of an event omit both identifiers and the description. A malformed
+approval ends the stream with `HermesProtocolError`.
+
+`respond_to_approval()` answers one approval. Hermes v1.1.2 requires both
+`request_id` and `execution_generation`, so pass them from the event. Invalid
+arguments raise a non-retryable `HermesTransportError` before anything is sent.
+Hermes refusals raise `HermesAuthenticationError` for status 401 or 403, or
+`HermesHttpStatusError` for others: 400, 404, and 409 are not retryable, and 503 is.
+
+The client never repeats an answer. An injected HTTP client's own `auth` is not
+applied to it, because an authentication flow could send it again. After a
+retryable `HermesTransportError`, Hermes may already have applied the answer, so
+check the stream before you send it again.
+
+The stream stays open while Hermes waits. It can be left unread for as long as
+needed, and different asyncio tasks can read and close it in turn. The 45-second
+read limit applies only while a read is active, and the stream has no total
+deadline. A second `HermesAgentApiClient` that shares the same injected HTTP client
+can send the answer.
+
+### Ignored data and failures
 
 Additive upstream data is ignored. Unrecognised wire fields, model reasoning
 (`reasoning_content`), and events with an unrecognised name, such as
