@@ -32,7 +32,7 @@ Requirements for the Conversation Contract milestone. Each requirement maps to e
 - [x] **TERM-02**: `finish_reason="stop"` produces `SUCCESS`, `partial=False`, and no failure reason only when no abnormal terminal metadata is present.
 - [x] **TERM-03**: `finish_reason="length"` or compatible `output_truncated` metadata produces `LENGTH`, `partial=True`, and `OUTPUT_TRUNCATED`.
 - [x] **TERM-04**: `finish_reason="error"` preserves a strict server `partial` boolean, maps `agent_error` to `AGENT_ERROR`, and maps any other valid 1-256 character visible-ASCII safe error code to `UNKNOWN`.
-- [x] **TERM-05**: Duplicate approved terminal lifecycle fields or incompatible `completed`, `failed`, `partial`, `error_code`, and `finish_reason` combinations fail as `HermesProtocolError` instead of applying precedence guesses.
+- [x] **TERM-05**: Duplicate approved terminal lifecycle fields or incompatible `completed`, `failed`, `partial`, `error_code`, and `finish_reason` combinations fail as `HermesProtocolError` instead of applying precedence guesses. Amended 2026-12-31: Hermes v1.1.2 reports a raised agent task as `finish_reason: error` with `completed` and `failed` both true, so that exact row is accepted as `upstream_error`.
 - [x] **TERM-06**: Raw Hermes error text, messages, exception types, and error objects never enter public events or exceptions; disconnects remain `HermesTransportError`, cancellation remains `CancelledError`, and the client synthesizes no terminal event.
 - [x] **TERM-07**: A terminal event becomes observable only after the complete response and suffix validate and response cleanup succeeds, preserving the existing terminal-order guarantee.
 

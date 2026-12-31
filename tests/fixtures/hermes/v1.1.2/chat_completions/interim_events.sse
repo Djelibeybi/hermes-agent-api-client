@@ -1,0 +1,16 @@
+data: {"id": "chatcmpl-interim-events", "object": "chat.completion.chunk", "created": 1784246400, "model": "hermes-agent", "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": null}]}
+
+event: hermes.status
+data: {"kind": "lifecycle", "text": "raw-status-canary"}
+
+data: {"id": "chatcmpl-interim-events", "object": "chat.completion.chunk", "created": 1784246400, "model": "hermes-agent", "choices": [{"index": 0, "delta": {"reasoning_content": "raw-reasoning-canary"}, "finish_reason": null}]}
+
+event: approval.request
+data: {"command": "raw-command-canary", "description": "raw-description-canary", "event": "approval.request", "run_id": "chatcmpl-interim-events", "timestamp": 1784246400.0, "session_id": "contract-session", "choices": ["once", "session", "always", "deny"]}
+
+data: {"id": "chatcmpl-interim-events", "object": "chat.completion.chunk", "created": 1784246400, "model": "hermes-agent", "choices": [{"index": 0, "delta": {"content": "Done."}, "finish_reason": null}]}
+
+data: {"id": "chatcmpl-interim-events", "object": "chat.completion.chunk", "created": 1784246400, "model": "hermes-agent", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 8, "completion_tokens": 2, "total_tokens": 10}}
+
+data: [DONE]
+

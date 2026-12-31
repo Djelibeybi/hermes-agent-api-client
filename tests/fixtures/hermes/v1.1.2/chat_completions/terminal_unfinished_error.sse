@@ -1,0 +1,4 @@
+data: {"id": "chatcmpl-unfinished-error", "object": "chat.completion.chunk", "created": 1784246400, "model": "hermes-agent", "choices": [{"index": 0, "delta": {}, "finish_reason": "error"}], "usage": {"prompt_tokens": 8, "completion_tokens": 2, "total_tokens": 10}, "error": {"message": "phase2-raw-unfinished-error-canary", "type": "agent_error"}, "hermes": {"completed": false, "partial": false, "failed": false, "error": "phase2-raw-unfinished-error-canary", "error_code": "agent_error"}}
+
+data: [DONE]
+

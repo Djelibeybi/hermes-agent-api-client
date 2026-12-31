@@ -197,6 +197,7 @@ def _last_member_value(value: _JsonObjectPairs, member_name: str) -> object:
 
 
 _TOOL_PROGRESS_MEMBERS = frozenset(("toolCallId", "tool", "status"))
+_APPROVAL_REQUEST_MEMBERS = frozenset(("run_id",))
 _CHAT_CHUNK_MEMBERS = frozenset(("choices", "usage"))
 _CHOICE_MEMBERS = frozenset(("delta", "finish_reason"))
 _DELTA_MEMBERS = frozenset(("role", "content"))
@@ -312,6 +313,19 @@ def _project_tool_progress_object(  # pyright: ignore[reportUnusedFunction]
         return None
 
     projected = _project_approved_members(value, _TOOL_PROGRESS_MEMBERS)
+    if projected is _PROJECTION_FAILURE:
+        return None
+    return cast("dict[str, object]", projected)
+
+
+def _project_approval_request_object(  # pyright: ignore[reportUnusedFunction]
+    value: object,
+) -> dict[str, object] | None:
+    """Project the unique approval run identifier and discard all other data."""
+    if not isinstance(value, _JsonObjectPairs):
+        return None
+
+    projected = _project_approved_members(value, _APPROVAL_REQUEST_MEMBERS)
     if projected is _PROJECTION_FAILURE:
         return None
     return cast("dict[str, object]", projected)
@@ -469,6 +483,15 @@ class _ToolProgressWire(_WireModel):
         return _require_lifecycle_text(value)
 
 
+class _ApprovalRequestWire(_WireModel):
+    run_id: str
+
+    @field_validator("run_id", mode="before")
+    @classmethod
+    def _require_exact_lifecycle_text(cls, value: object) -> str:
+        return _require_lifecycle_text(value)
+
+
 class _DeltaWire(_WireModel):
     role: Literal["assistant"] | None = None
     content: str | None = None
@@ -476,7 +499,7 @@ class _DeltaWire(_WireModel):
 
 class _ChoiceWire(_WireModel):
     delta: _DeltaWire
-    finish_reason: Literal["stop", "length", "error"] | None
+    finish_reason: Literal["stop", "length", "cancelled", "error"] | None
 
 
 class _UsageWire(_WireModel):
@@ -616,6 +639,16 @@ def _parse_tool_progress(  # pyright: ignore[reportUnusedFunction]
     """Parse tool progress without retaining wire validation details."""
     try:
         return _ToolProgressWire.model_validate(value)
+    except ValidationError:
+        return None
+
+
+def _parse_approval_request(  # pyright: ignore[reportUnusedFunction]
+    value: object,
+) -> _ApprovalRequestWire | None:
+    """Parse one approval request without retaining wire validation details."""
+    try:
+        return _ApprovalRequestWire.model_validate(value)
     except ValidationError:
         return None
 

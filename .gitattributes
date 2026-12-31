@@ -1,1 +1,1 @@
-tests/fixtures/hermes/v2026.7.7.2/chat_completions/complete.sse -whitespace
+tests/fixtures/hermes/v1.1.2/chat_completions/complete.sse -whitespace

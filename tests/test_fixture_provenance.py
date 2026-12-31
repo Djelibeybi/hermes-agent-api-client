@@ -37,9 +37,9 @@ from hermes_agent_api_client.sse import _TERMINAL_MAPPING_FAILURE, _map_terminal
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-_CANONICAL_TAG = "v2026.7.7.2"
-_CANONICAL_TAG_OBJECT = "b7751df34688835a108e0d630f3495fc11f3df79"
-_CANONICAL_COMMIT = "9de9c25f620ff7f1ce0fd5457d596052d5159596"
+_CANONICAL_TAG = "v1.1.2"
+_CANONICAL_TAG_OBJECT = "e143806669d1f8ae13c5d965afc4959afe017f7a"
+_CANONICAL_COMMIT = "d8778557d325ba4ad5c7da02ec9717c7e7b72e66"
 _REPOSITORY = "https://github.com/NousResearch/hermes-agent"
 _COMPATIBILITY_DISPOSITIONS = frozenset({"canonical-current", "canonical-superseded"})
 _CANONICAL_ROOT = (
@@ -47,23 +47,27 @@ _CANONICAL_ROOT = (
 )
 _PROVENANCE_PATH = _CANONICAL_ROOT / "provenance.json"
 _PROVENANCE_SCHEMA_VERSION = 3
-_DECISIONS = frozenset({"D-01", "D-02", "D-03", "D-04"})
+_DECISIONS = frozenset({"D-01", "D-02", "D-03", "D-04", "D-05", "D-06"})
 _TOOL_FIXTURE = "chat_completions/tool_progress_pair.sse"
 _DESIGN_MATRIX = "chat_completions/terminal_design_matrix.json"
 _TERMINAL_RECORD_COUNT = 2
 _TOOL_RECORD_COUNT = 4
 _EXPECTED_KINDS = {
-    "capabilities/supported.json": "immutable-tag-capture",
+    "capabilities/supported.json": "tag-source-derived",
     "chat_completions/complete.sse": "synthetic-derived",
     _TOOL_FIXTURE: "tag-source-derived",
     "chat_completions/terminal_length.sse": "tag-source-derived",
     "chat_completions/terminal_agent_error.sse": "tag-source-derived",
-    "chat_completions/terminal_task_exception_contradiction.sse": "tag-source-derived",
+    "chat_completions/terminal_task_exception.sse": "tag-source-derived",
+    "chat_completions/terminal_unfinished_error.sse": "tag-source-derived",
+    "chat_completions/terminal_crash.sse": "tag-source-derived",
+    "chat_completions/terminal_cancelled.sse": "tag-source-derived",
+    "chat_completions/terminal_iteration_budget.sse": "tag-source-derived",
+    "chat_completions/interim_events.sse": "tag-source-derived",
     _DESIGN_MATRIX: "design-derived",
 }
-# One row per terminal fixture: the lifecycle facts it must carry, and whether
-# the client is required to reject it.
-_TERMINAL_FIXTURES: tuple[tuple[str, dict[str, object], bool], ...] = (
+# One row per terminal fixture: the lifecycle facts it must carry.
+_TERMINAL_FIXTURES: tuple[tuple[str, dict[str, object]], ...] = (
     (
         "chat_completions/terminal_length.sse",
         {
@@ -73,7 +77,6 @@ _TERMINAL_FIXTURES: tuple[tuple[str, dict[str, object], bool], ...] = (
             "failed": False,
             "error_code": "output_truncated",
         },
-        False,
     ),
     (
         "chat_completions/terminal_agent_error.sse",
@@ -84,10 +87,19 @@ _TERMINAL_FIXTURES: tuple[tuple[str, dict[str, object], bool], ...] = (
             "failed": True,
             "error_code": "agent_error",
         },
-        False,
     ),
     (
-        "chat_completions/terminal_task_exception_contradiction.sse",
+        "chat_completions/terminal_unfinished_error.sse",
+        {
+            "finish_reason": "error",
+            "completed": False,
+            "partial": False,
+            "failed": False,
+            "error_code": "agent_error",
+        },
+    ),
+    (
+        "chat_completions/terminal_task_exception.sse",
         {
             "finish_reason": "error",
             "completed": True,
@@ -95,7 +107,6 @@ _TERMINAL_FIXTURES: tuple[tuple[str, dict[str, object], bool], ...] = (
             "failed": True,
             "error_code": "agent_error",
         },
-        True,
     ),
 )
 _LIFECYCLE_FIELDS = ("completed", "failed", "partial", "error_code")
@@ -103,7 +114,12 @@ _LIFECYCLE_FIELDS = ("completed", "failed", "partial", "error_code")
 _CANARY_PATTERN = re.compile(r"phase2-raw-[a-z-]+-canary|[A-Za-z]*Error")
 # Every matrix row must cite the decision that governs its finish reason, so a
 # decision cannot silently lose the rows that are its only executable evidence.
-_REQUIRED_BY_FINISH = {"stop": "D-01", "length": "D-02", "error": "D-03"}
+_REQUIRED_BY_FINISH = {
+    "stop": "D-01",
+    "length": "D-02",
+    "error": "D-03",
+    "cancelled": "D-05",
+}
 
 
 def _contains_none(value: object) -> bool:
@@ -330,14 +346,13 @@ def test_tool_fixture_proves_correlated_ordered_progress() -> None:
 
 
 @pytest.mark.parametrize(
-    ("path", "expected", "expect_rejection"),
+    ("path", "expected"),
     _TERMINAL_FIXTURES,
-    ids=[path.rsplit("/", 1)[-1] for path, _, _ in _TERMINAL_FIXTURES],
+    ids=[path.rsplit("/", 1)[-1] for path, _ in _TERMINAL_FIXTURES],
 )
 def test_terminal_fixture_carries_the_lifecycle_facts_it_demonstrates(
     path: str,
     expected: dict[str, object],
-    expect_rejection: bool,  # noqa: FBT001 - parametrized row, not a call-site flag
 ) -> None:
     """Each terminal fixture still encodes its exact lifecycle combination."""
     records = _sse_records((_CANONICAL_ROOT / path).read_bytes())
@@ -361,16 +376,13 @@ def test_terminal_fixture_carries_the_lifecycle_facts_it_demonstrates(
     }
 
     event = _map_terminal_event(choices[0]["finish_reason"], metadata)
-    if expect_rejection:
-        assert event is _TERMINAL_MAPPING_FAILURE
-    else:
-        assert isinstance(event, TerminalEvent)
+    assert isinstance(event, TerminalEvent)
 
 
 @pytest.mark.parametrize(
     "path",
-    [path for path, _, _ in _TERMINAL_FIXTURES],
-    ids=[path.rsplit("/", 1)[-1] for path, _, _ in _TERMINAL_FIXTURES],
+    [path for path, _ in _TERMINAL_FIXTURES],
+    ids=[path.rsplit("/", 1)[-1] for path, _ in _TERMINAL_FIXTURES],
 )
 def test_terminal_fixture_still_carries_its_raw_error_canaries(path: str) -> None:
     """Leak tests are vacuous unless the fixture really carries raw error text."""
@@ -384,8 +396,8 @@ def test_terminal_fixture_still_carries_its_raw_error_canaries(path: str) -> Non
 
 @pytest.mark.parametrize(
     "path",
-    [path for path, _, _ in _TERMINAL_FIXTURES],
-    ids=[path.rsplit("/", 1)[-1] for path, _, _ in _TERMINAL_FIXTURES],
+    [path for path, _ in _TERMINAL_FIXTURES],
+    ids=[path.rsplit("/", 1)[-1] for path, _ in _TERMINAL_FIXTURES],
 )
 def test_terminal_fixture_raw_error_text_never_reaches_the_projection(
     path: str,

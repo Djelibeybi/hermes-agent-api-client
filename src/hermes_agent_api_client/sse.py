@@ -8,6 +8,7 @@ import json
 from typing import TYPE_CHECKING, Never, Protocol, cast, runtime_checkable
 
 from .models import (
+    ApprovalRequestEvent,
     AssistantDeltaEvent,
     HermesEvent,
     KeepaliveEvent,
@@ -23,8 +24,10 @@ from .protocol import (
     HermesProtocolError,
     HermesTransportError,
     _json_object_pairs_hook,  # pyright: ignore[reportPrivateUsage]
+    _parse_approval_request,  # pyright: ignore[reportPrivateUsage]
     _parse_chat_chunk,  # pyright: ignore[reportPrivateUsage]
     _parse_tool_progress,  # pyright: ignore[reportPrivateUsage]
+    _project_approval_request_object,  # pyright: ignore[reportPrivateUsage]
     _project_chat_chunk_object,  # pyright: ignore[reportPrivateUsage]
     _project_tool_progress_object,  # pyright: ignore[reportPrivateUsage]
     _TerminalMetadata,  # pyright: ignore[reportPrivateUsage]
@@ -41,6 +44,10 @@ MAX_EVENT_DATA_CHARS = 65_536
 _CR = 0x0D
 _LF = 0x0A
 _TERMINAL_MAPPING_FAILURE = object()
+# Records under any other event name are additive and never decoded.
+_KNOWN_EVENT_NAMES = frozenset(
+    (None, "", "message", "hermes.tool.progress", "approval.request")
+)
 
 
 @runtime_checkable
@@ -99,7 +106,7 @@ def _decode_utf8_safely(
         return (False, "")
 
 
-def _map_terminal_event(  # noqa: PLR0911 - closed total matrix exits per row
+def _map_terminal_event(  # noqa: C901, PLR0911 - closed total matrix exits per row
     finish_reason: str | None,
     metadata: _TerminalMetadata,
 ) -> TerminalEvent | None | object:
@@ -132,7 +139,29 @@ def _map_terminal_event(  # noqa: PLR0911 - closed total matrix exits per row
             failure_reason=None,
         )
 
+    if finish_reason == "cancelled":
+        if metadata.completed not in (missing, False) or metadata.failed not in (
+            missing,
+            False,
+        ):
+            return _TERMINAL_MAPPING_FAILURE
+        return TerminalEvent(
+            outcome=TerminalOutcome.CANCELLED,
+            partial=metadata.partial is True,
+            failure_reason=None,
+        )
+
     if finish_reason == "length":
+        if metadata.error_code == "iteration_budget_exhausted" and metadata.failed in (
+            missing,
+            False,
+        ):
+            # The server may flag a budget-capped wrap-up as completed or not.
+            return TerminalEvent(
+                outcome=TerminalOutcome.LENGTH,
+                partial=metadata.partial is True,
+                failure_reason=TerminalFailureReason.ITERATION_BUDGET_EXHAUSTED,
+            )
         if (
             metadata.completed not in (missing, False)
             or metadata.failed not in (missing, False)
@@ -146,11 +175,17 @@ def _map_terminal_event(  # noqa: PLR0911 - closed total matrix exits per row
             failure_reason=TerminalFailureReason.OUTPUT_TRUNCATED,
         )
 
-    if (
-        not metadata.root_present
-        or metadata.completed not in (missing, False)
-        or metadata.failed not in (missing, True)
-        or metadata.partial is missing
+    if not metadata.root_present:
+        # The server's mid-stream crash frame carries no lifecycle facts.
+        return TerminalEvent(
+            outcome=TerminalOutcome.UPSTREAM_ERROR,
+            partial=False,
+            failure_reason=TerminalFailureReason.UNKNOWN,
+        )
+    # A raised agent task has no result, so the server reports it as failed while
+    # completed keeps its default of true.
+    if metadata.partial is missing or (
+        metadata.completed is True and metadata.failed is not True
     ):
         return _TERMINAL_MAPPING_FAILURE
     failure_reason = (
@@ -165,11 +200,26 @@ def _map_terminal_event(  # noqa: PLR0911 - closed total matrix exits per row
     )
 
 
+def _decode_approval_request(document: object) -> tuple[HermesEvent, ...] | None:
+    """Translate one approval request into its bounded run identifier."""
+    projected = _project_approval_request_object(document)
+    document = None
+    if projected is None:
+        return None
+    approval = _parse_approval_request(projected)
+    projected = None
+    if approval is None:
+        return None
+    return (ApprovalRequestEvent(run_id=approval.run_id),)
+
+
 def _decode_application_record(  # noqa: C901, PLR0911 - invalid wire shapes exit locally
     event_name: str | None,
     data: str,
 ) -> tuple[HermesEvent, ...] | None:
     """Return translated events or a sentinel without retaining rejected data."""
+    if event_name not in _KNOWN_EVENT_NAMES:
+        return ()
     valid_json, document = _load_json_safely(data)
     if not valid_json:
         return None
@@ -189,8 +239,8 @@ def _decode_application_record(  # noqa: C901, PLR0911 - invalid wire shapes exi
                 status=ToolProgressStatus(progress.status),
             ),
         )
-    if event_name not in (None, "", "message"):
-        return None
+    if event_name == "approval.request":
+        return _decode_approval_request(document)
 
     projected = _project_chat_chunk_object(document)
     document = None
@@ -214,7 +264,6 @@ def _decode_application_record(  # noqa: C901, PLR0911 - invalid wire shapes exi
         return None
 
     events: list[HermesEvent] = []
-    role = delta.role
     content = delta.content
     if content is not None:
         events.append(AssistantDeltaEvent(text=content))
@@ -232,8 +281,6 @@ def _decode_application_record(  # noqa: C901, PLR0911 - invalid wire shapes exi
     if isinstance(terminal_event, TerminalEvent):
         events.append(terminal_event)
 
-    if not events and role != "assistant":
-        return None
     return tuple(events)
 
 

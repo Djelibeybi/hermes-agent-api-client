@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 
-HERMES_FIXTURE_ROOT = Path(__file__).parents[1] / "fixtures" / "hermes" / "v2026.7.7.2"
+HERMES_FIXTURE_ROOT = Path(__file__).parents[1] / "fixtures" / "hermes" / "v1.1.2"
 
 
 def _golden_path(relative_path: str | Path) -> Path:

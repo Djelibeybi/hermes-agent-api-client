@@ -126,13 +126,28 @@ whitespace. Strict validation requires an actual string containing 1 through
 whitespace-only, non-string, and over-limit values are rejected.
 
 The stream yields immutable `AssistantDeltaEvent`, `ToolProgressEvent`,
-`UsageEvent`, `KeepaliveEvent`, and `TerminalEvent` values. Terminal outcomes
-are `success`, `length`, or `upstream_error`. Tool progress exposes only a
-bounded `tool_call_id`, `tool_name`, and the closed `running`/`completed`
-status. Terminal events expose only `outcome`, `partial`, and the optional
-closed failure reasons `output_truncated`, `agent_error`, or `unknown`;
+`ApprovalRequestEvent`, `UsageEvent`, `KeepaliveEvent`, and `TerminalEvent`
+values. Terminal outcomes are `success`, `length`, `cancelled`, or
+`upstream_error`. Tool progress exposes only a bounded `tool_call_id`,
+`tool_name`, and the closed `running`/`completed` status. Terminal events expose
+only `outcome`, `partial`, and the optional closed failure reasons
+`output_truncated`, `iteration_budget_exhausted`, `agent_error`, or `unknown`;
 additional metadata passed when constructing a public `TerminalEvent` is
-rejected. Additive upstream wire fields remain ignored by the private decoder.
+rejected.
+
+A `length` outcome with `iteration_budget_exhausted` means that the agent reached
+its turn limit and answered with a wrap-up, so the streamed text is still usable.
+A `cancelled` outcome means that Hermes reported an interrupted or unfinished
+turn, and it carries no failure reason.
+
+An `ApprovalRequestEvent` means that the turn is blocked until someone resolves a
+pending tool approval. It exposes only `run_id`, which addresses the Hermes
+`/v1/runs/{run_id}` endpoints. This package does not resolve approvals, and the
+stream stays open while Hermes waits.
+
+Additive upstream data is ignored. Unrecognised wire fields, model reasoning
+(`reasoning_content`), and events with an unrecognised name, such as
+`hermes.status`, yield no event and are never exposed.
 
 Public failures derive from `HermesContractError` and expose only safe
 `category`, `status_code`, and `retryable` metadata. `HermesIdentityError` and
@@ -167,11 +182,10 @@ Authentication HTTP status, other HTTP status, and transport failures remain
 response bodies, bearer credentials, request payloads, URLs, or raw validation
 details in public error text.
 
-Compatibility targets the immutable Hermes Agent tag `v2026.7.7.2` at commit
-`9de9c25f620ff7f1ce0fd5457d596052d5159596`. Evidence is derived from a
-capability fixture captured from that tagged handler and local
-protocol/transport tests; it is not evidence from a live Hermes server or a
-moving upstream branch.
+Compatibility targets the immutable Hermes Agent tag `v1.1.2` at commit
+`d8778557d325ba4ad5c7da02ec9717c7e7b72e66`. Evidence is derived from that tag's
+source and local protocol/transport tests; it is not evidence from a live Hermes
+server or a moving upstream branch.
 
 > **Security:** Hermes API access exposes the configured agent toolset. Protect
 > the bearer key, restrict network access, and grant the Hermes agent only the
