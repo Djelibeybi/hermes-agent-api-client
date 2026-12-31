@@ -4,10 +4,13 @@ from importlib.metadata import version
 
 from .client import HermesAgentApiClient
 from .models import (
+    ApprovalChoice,
     ApprovalRequestEvent,
     AssistantDeltaEvent,
     HermesCapabilities,
     HermesEvent,
+    HermesToolset,
+    HermesToolsets,
     KeepaliveEvent,
     TerminalEvent,
     TerminalFailureReason,
@@ -29,6 +32,7 @@ from .protocol import (
 __version__ = version("hermes-agent-api-client")
 
 __all__ = [
+    "ApprovalChoice",
     "ApprovalRequestEvent",
     "AssistantDeltaEvent",
     "HermesAgentApiClient",
@@ -40,6 +44,8 @@ __all__ = [
     "HermesHttpStatusError",
     "HermesIdentityError",
     "HermesProtocolError",
+    "HermesToolset",
+    "HermesToolsets",
     "HermesTransportError",
     "KeepaliveEvent",
     "TerminalEvent",

@@ -64,6 +64,8 @@ _EXPECTED_KINDS = {
     "chat_completions/terminal_cancelled.sse": "tag-source-derived",
     "chat_completions/terminal_iteration_budget.sse": "tag-source-derived",
     "chat_completions/interim_events.sse": "tag-source-derived",
+    "chat_completions/approval_request.sse": "tag-source-derived",
+    "toolsets/supported.json": "tag-source-derived",
     _DESIGN_MATRIX: "design-derived",
 }
 # One row per terminal fixture: the lifecycle facts it must carry.

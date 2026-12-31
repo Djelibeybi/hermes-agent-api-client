@@ -16,7 +16,8 @@
     "contract": "isolated-hermes-client",
     "claims": [
       "capabilities-response-shape",
-      "chat-completions-sse-shape"
+      "chat-completions-sse-shape",
+      "toolsets-response-shape"
     ],
     "does_not_prove": [
       "home-assistant-lifecycle",
@@ -719,6 +720,127 @@
         "reasoning_content is an additive delta member",
         "approval.request carries the completion identifier as run_id",
         "prompt, command, and status text are ignored canaries rather than public facts"
+      ]
+    },
+    {
+      "path": "chat_completions/approval_request.sse",
+      "sha256": "87a5603ca35537be7b315e03b102c9647bfe7f3b8df5d8679487a3edf94fade9",
+      "hermes_release": "v1.1.2",
+      "source_commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+      "evidence_date": "2027-01-01",
+      "purpose": "Complete approval frame with its request identifier, execution generation, and every optional prompt member, followed by a resumed answer.",
+      "fixture_kind": "chat-completions-sse",
+      "evidence_kind": "tag-source-derived",
+      "source_refs": [
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server.py",
+          "line_start": 84,
+          "line_end": 102,
+          "anchor_sha256": "2c9417983acef698a9f710efc199905d436256c7060ae37e448bdd0b429108a5",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server.py#L84-L102"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/session_pending_controls.py",
+          "line_start": 47,
+          "line_end": 91,
+          "anchor_sha256": "5833ccf0d7ea3ef13519a53abdf16576e895e9cdd66eef7f9e2e68043b13f830",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/session_pending_controls.py#L47-L91"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/session_api_turn.py",
+          "line_start": 382,
+          "line_end": 388,
+          "anchor_sha256": "2c50cac443a3303c4ba0eeb266b6a7c823f130517fede342e272ad48c0313c66",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/session_api_turn.py#L382-L388"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 1177,
+          "line_end": 1273,
+          "anchor_sha256": "91b6d58aa1e32ff698016058e919d6c06c2cdad5a614d26c301abefa7d680603",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L1177-L1273"
+        }
+      ],
+      "reproduction": {
+        "mode": "detached-tag-source-derivation",
+        "procedure": [
+          "Verify that annotated tag v1.1.2 peels to the recorded commit and inspect the referenced serializer branches.",
+          "Combine the registered prompt members, the stream sink additions, and the event envelope in emission order with deterministic values.",
+          "Surround the frame with role, keepalive, content, usage with stop, and DONE records.",
+          "Hash the complete immutable LF-delimited byte sequence."
+        ],
+        "configuration": {
+          "live_server_invoked": false,
+          "prompt_members": "union-of-optional-members"
+        }
+      },
+      "semantic_assertions": [
+        "approval.request carries request_id and an integer execution_generation",
+        "the description keeps its newline and tab",
+        "all four v1.1.2 choices are offered",
+        "command, effect, file diff, and session values are canaries that must not become public facts"
+      ]
+    },
+    {
+      "path": "toolsets/supported.json",
+      "sha256": "938b1d81e51762a5edc5370ae33aee497196dea88269c9a5ab61e8bc5b10400f",
+      "hermes_release": "v1.1.2",
+      "source_commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+      "evidence_date": "2027-01-01",
+      "purpose": "Toolset listing derived from the tagged handler and toolset registry source.",
+      "fixture_kind": "toolsets",
+      "evidence_kind": "tag-source-derived",
+      "source_refs": [
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server.py",
+          "line_start": 2324,
+          "line_end": 2350,
+          "anchor_sha256": "577e34461cd809397f47d490b42af60df8c96ea1dd9e12056c1941d2e2a0f36d",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server.py#L2324-L2350"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "tools/toolsets.py",
+          "line_start": 723,
+          "line_end": 749,
+          "anchor_sha256": "e7d1a1c14ca731820daf8301c44b3bb168fa1405c2faed50f257dfce507aa553",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/tools/toolsets.py#L723-L749"
+        }
+      ],
+      "reproduction": {
+        "mode": "detached-tag-source-derivation",
+        "procedure": [
+          "Read the tagged configurable toolset rows and tool names as literals without executing upstream code.",
+          "Assemble selected rows in registry order with the members and sorted tool names the tagged handler emits, for declared enabled and configured states.",
+          "Serialize the object with two-space JSON indentation and one trailing newline, then record the SHA-256."
+        ],
+        "configuration": {
+          "rows": [
+            "web",
+            "file",
+            "x_search",
+            "stt"
+          ],
+          "handler_invoked": false,
+          "live_server_invoked": false
+        }
+      },
+      "semantic_assertions": [
+        "the envelope identifies an api_server list",
+        "enabled and configured vary independently",
+        "a toolset may expand to no tools",
+        "labels and descriptions are display text outside the client contract"
       ]
     }
   ]

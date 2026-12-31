@@ -4,15 +4,21 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Never, Protocol, cast, runtime_checkable
 
 import httpx
 
 from .models import (
+    ApprovalChoice,
     HermesCapabilities,
     HermesEvent,
+    HermesToolsets,
     TerminalEvent,
+    _has_path_shape,  # pyright: ignore[reportPrivateUsage]
     _require_lifecycle_text,  # pyright: ignore[reportPrivateUsage]
+    _require_path_segment,  # pyright: ignore[reportPrivateUsage]
 )
 from .protocol import (
     HermesAuthenticationError,
@@ -21,21 +27,28 @@ from .protocol import (
     HermesProtocolError,
     HermesTransportError,
     _CapabilityFailureKind,  # pyright: ignore[reportPrivateUsage]
+    _json_object_pairs_hook,  # pyright: ignore[reportPrivateUsage]
     _parse_capabilities,  # pyright: ignore[reportPrivateUsage]
+    _parse_toolsets,  # pyright: ignore[reportPrivateUsage]
     _raise_capability_failure,  # pyright: ignore[reportPrivateUsage]
 )
 from .sse import async_decode_hermes_sse
 
 if TYPE_CHECKING:
     import ssl
-    from collections.abc import AsyncIterator, Mapping
+    from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
     from types import TracebackType
     from typing import Self
 
 
+# Toolset discovery shares the capability timeout and total deadline.
 _CAPABILITY_REQUEST_TIMEOUT = httpx.Timeout(10.0)
 _CAPABILITIES_DEADLINE_SECONDS = 10.0
 _MAX_CAPABILITIES_BYTES = 65_536
+_MAX_TOOLSETS_BYTES = 262_144
+
+_APPROVAL_REQUEST_TIMEOUT = httpx.Timeout(10.0)
+_APPROVAL_DEADLINE_SECONDS = 10.0
 
 # Hermes v1.1.2 emits SSE keepalives after 10 seconds of inactivity; releases up
 # to v2026.7.7.2 wait 30 seconds, so the bound keeps tolerating the longer interval.
@@ -50,7 +63,6 @@ _CHAT_STREAM_TIMEOUT = httpx.Timeout(
 _SUPPORTED_SCHEMES = frozenset({"http", "https"})
 _VISIBLE_ASCII_MIN = 0x21
 _VISIBLE_ASCII_MAX = 0x7E
-_WINDOWS_DRIVE_PREFIX_LENGTH = 2
 _MAX_CONTENT_LENGTH_DIGITS = 20
 
 _INACTIVE_CLIENT_MESSAGE = "HermesAgentApiClient is not active"
@@ -64,6 +76,15 @@ class _SupportsAclose(Protocol):
 
     async def aclose(self) -> None:
         """Release the iterator's upstream resources."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Probe[ProbeT]:
+    """One authenticated GET operation with its body limit and parser."""
+
+    path: str
+    max_bytes: int
+    parse: Callable[[bytes], tuple[ProbeT | None, _CapabilityFailureKind | None]]
 
 
 def _raise_inactive_client() -> Never:
@@ -159,19 +180,7 @@ def _is_valid_session_value(value: object, *, reject_path_shape: bool) -> bool:
         validated = _require_lifecycle_text(value)
     except ValueError:
         return False
-    return not (
-        reject_path_shape
-        and (
-            ".." in validated
-            or "/" in validated
-            or "\\" in validated
-            or (
-                len(validated) >= _WINDOWS_DRIVE_PREFIX_LENGTH
-                and validated[0].isalpha()
-                and validated[1] == ":"
-            )
-        )
-    )
+    return not (reject_path_shape and _has_path_shape(validated))
 
 
 def _chat_request_headers(
@@ -237,39 +246,36 @@ def _status_failure(status_code: int) -> HermesContractError:
     return HermesHttpStatusError(status_code=status_code)
 
 
-def _declared_content_length(response: httpx.Response) -> tuple[bool, int | None]:
-    """Validate a bounded decimal Content-Length value."""
+def _has_acceptable_length(response: httpx.Response, max_bytes: int) -> bool:
+    """Accept an absent Content-Length or a decimal one within the byte budget."""
     value = response.headers.get("content-length")
     if value is None:
-        return (True, None)
-    if (
-        len(value) > _MAX_CONTENT_LENGTH_DIGITS
-        or not value.isascii()
-        or not value.isdigit()
-    ):
-        return (False, None)
-    length = int(value)
-    if length > _MAX_CAPABILITIES_BYTES:
-        return (False, None)
-    return (True, length)
+        return True
+    return (
+        len(value) <= _MAX_CONTENT_LENGTH_DIGITS
+        and value.isascii()
+        and value.isdigit()
+        and int(value) <= max_bytes
+    )
 
 
-async def _read_capabilities_body(  # noqa: C901, PLR0912, PLR0915
+async def _read_probe_body[ProbeT](  # noqa: C901, PLR0912, PLR0915
     http_client: httpx.AsyncClient,
     endpoint: httpx.URL,
     headers: Mapping[str, str],
-) -> HermesCapabilities:
-    """Read and validate one bounded capability response within its byte budget."""
+    probe: _Probe[ProbeT],
+) -> ProbeT:
+    """Read and validate one bounded probe response within its byte budget."""
     payload = bytearray()
     response: httpx.Response | None = None
     cancellation: asyncio.CancelledError | None = None
     status_code: int | None = None
-    capability_failure: _CapabilityFailureKind | None = None
+    failure_kind: _CapabilityFailureKind | None = None
     read_transport_failed = False
     cleanup_failed = False
     primary_outcome = False
     chunk = b""
-    capabilities: HermesCapabilities | None = None
+    result: ProbeT | None = None
     try:
         async with http_client.stream(
             "GET",
@@ -285,11 +291,11 @@ async def _read_capabilities_body(  # noqa: C901, PLR0912, PLR0915
                     status_code = error.response.status_code
                     primary_outcome = True
                 else:
-                    valid_length, _ = _declared_content_length(response)
+                    valid_length = _has_acceptable_length(response, probe.max_bytes)
                     if valid_length:
                         try:
                             async for chunk in response.aiter_bytes():
-                                if len(chunk) > _MAX_CAPABILITIES_BYTES - len(payload):
+                                if len(chunk) > probe.max_bytes - len(payload):
                                     valid_length = False
                                     break
                                 payload.extend(chunk)
@@ -300,21 +306,15 @@ async def _read_capabilities_body(  # noqa: C901, PLR0912, PLR0915
                                 read_transport_failed = True
                                 primary_outcome = True
                     if not valid_length:
-                        capability_failure = _CapabilityFailureKind.PROTOCOL
+                        failure_kind = _CapabilityFailureKind.PROTOCOL
                         primary_outcome = True
                     elif not read_transport_failed:
-                        capabilities, capability_failure = _parse_capabilities_payload(
-                            bytes(payload)
-                        )
-                        primary_outcome = (
-                            primary_outcome or capability_failure is not None
-                        )
+                        result, failure_kind = probe.parse(bytes(payload))
+                        primary_outcome = primary_outcome or failure_kind is not None
             except asyncio.CancelledError as caught:
                 if not primary_outcome and response.is_closed:
-                    capabilities, capability_failure = _parse_capabilities_payload(
-                        bytes(payload)
-                    )
-                    primary_outcome = capability_failure is not None
+                    result, failure_kind = probe.parse(bytes(payload))
+                    primary_outcome = failure_kind is not None
                 if not primary_outcome:
                     cancellation = caught.with_traceback(None)
     except (asyncio.CancelledError, Exception):
@@ -324,10 +324,8 @@ async def _read_capabilities_body(  # noqa: C901, PLR0912, PLR0915
             and response is not None
             and response.is_closed
         ):
-            capabilities, capability_failure = _parse_capabilities_payload(
-                bytes(payload)
-            )
-            primary_outcome = capability_failure is not None
+            result, failure_kind = probe.parse(bytes(payload))
+            primary_outcome = failure_kind is not None
         if cancellation is None and not primary_outcome:
             raise
     if cancellation is not None:
@@ -342,20 +340,20 @@ async def _read_capabilities_body(  # noqa: C901, PLR0912, PLR0915
         payload = bytearray()
         del http_client, endpoint, headers
         raise _status_failure(status_code)
-    if capability_failure is not None:
+    if failure_kind is not None:
         response = None
         chunk = b""
         payload.clear()
         payload = bytearray()
-        capabilities = None
+        result = None
         del http_client, endpoint, headers
-        _raise_capability_failure(capability_failure)
+        _raise_capability_failure(failure_kind)
     if read_transport_failed:
         response = None
         chunk = b""
         payload.clear()
         payload = bytearray()
-        capabilities = None
+        result = None
         del http_client, endpoint, headers
         _raise_transport_failure(transient=True)
     if cleanup_failed:
@@ -363,10 +361,10 @@ async def _read_capabilities_body(  # noqa: C901, PLR0912, PLR0915
         chunk = b""
         payload.clear()
         payload = bytearray()
-        capabilities = None
+        result = None
         del http_client, endpoint, headers
         _raise_transport_failure(transient=True)
-    return cast("HermesCapabilities", capabilities)
+    return cast("ProbeT", result)
 
 
 def _load_json(payload: bytes) -> tuple[bool, object]:
@@ -393,19 +391,48 @@ def _parse_capabilities_payload(
     return (capabilities, None)
 
 
-async def _probe_capabilities(  # pyright: ignore[reportUnusedFunction]
+def _parse_toolsets_payload(
+    payload: bytes,
+) -> tuple[HermesToolsets | None, _CapabilityFailureKind | None]:
+    """Parse one bounded toolset payload into a value or safe failure kind."""
+    try:
+        document: object = json.loads(
+            payload, object_pairs_hook=_json_object_pairs_hook
+        )
+    except (ValueError, RecursionError, UnicodeError):
+        return (None, _CapabilityFailureKind.PROTOCOL)
+    toolsets = _parse_toolsets(document)
+    if toolsets is None:
+        return (None, _CapabilityFailureKind.PROTOCOL)
+    return (toolsets, None)
+
+
+_CAPABILITIES_PROBE = _Probe(
+    path="/v1/capabilities",
+    max_bytes=_MAX_CAPABILITIES_BYTES,
+    parse=_parse_capabilities_payload,
+)
+_TOOLSETS_PROBE = _Probe(
+    path="/v1/toolsets",
+    max_bytes=_MAX_TOOLSETS_BYTES,
+    parse=_parse_toolsets_payload,
+)
+
+
+async def _run_probe[ProbeT](
     http_client: httpx.AsyncClient,
     base_url: httpx.URL,
     headers: Mapping[str, str],
-) -> HermesCapabilities:
-    """Fetch and validate bounded capabilities using a caller-owned client."""
-    endpoint = _operation_url(base_url, "/v1/capabilities")
-    capabilities: HermesCapabilities | None = None
+    probe: _Probe[ProbeT],
+) -> ProbeT:
+    """Run one bounded probe under a total deadline with a caller-owned client."""
+    endpoint = _operation_url(base_url, probe.path)
+    result: ProbeT | None = None
     status_failure: HermesContractError | None = None
     transport_failed = False
     try:
         async with asyncio.timeout(_CAPABILITIES_DEADLINE_SECONDS):
-            capabilities = await _read_capabilities_body(http_client, endpoint, headers)
+            result = await _read_probe_body(http_client, endpoint, headers, probe)
     except TimeoutError:
         transport_failed = True
     except HermesContractError as error:
@@ -416,13 +443,35 @@ async def _probe_capabilities(  # pyright: ignore[reportUnusedFunction]
         transport_failed = True
     if transport_failed:
         del http_client, base_url, headers, endpoint
-        capabilities = None
+        result = None
         _raise_transport_failure(transient=True)
     if status_failure is not None:
         del http_client, base_url, headers, endpoint
-        capabilities = None
+        result = None
         raise status_failure
-    return cast("HermesCapabilities", capabilities)
+    return cast("ProbeT", result)
+
+
+async def _probe_capabilities(
+    http_client: httpx.AsyncClient,
+    base_url: httpx.URL,
+    headers: Mapping[str, str],
+) -> HermesCapabilities:
+    """Fetch and validate bounded capabilities using a caller-owned client."""
+    probe = _run_probe(http_client, base_url, headers, _CAPABILITIES_PROBE)
+    del http_client, base_url, headers
+    return await probe
+
+
+async def _probe_toolsets(
+    http_client: httpx.AsyncClient,
+    base_url: httpx.URL,
+    headers: Mapping[str, str],
+) -> HermesToolsets:
+    """Fetch and validate the bounded toolset listing using a caller-owned client."""
+    probe = _run_probe(http_client, base_url, headers, _TOOLSETS_PROBE)
+    del http_client, base_url, headers
+    return await probe
 
 
 async def _stream_chat_events(  # pyright: ignore[reportUnusedFunction]  # noqa: C901, PLR0912, PLR0915
@@ -519,6 +568,100 @@ async def _stream_chat_events(  # pyright: ignore[reportUnusedFunction]  # noqa:
     request_headers.clear()
     request_body = b""
     yield terminal_event
+
+
+def _approval_body(
+    run_id: object,
+    choice: object,
+    request_id: object,
+    execution_generation: object,
+) -> bytes | None:
+    """Validate one complete answer and serialize only the facts it was given."""
+    try:
+        _require_path_segment(run_id)
+        if request_id is not None:
+            _require_path_segment(request_id)
+    except ValueError:
+        return None
+    if not isinstance(choice, ApprovalChoice):
+        return None
+    document: dict[str, object] = {"choice": choice.value}
+    if request_id is not None:
+        document["request_id"] = request_id
+    if execution_generation is not None:
+        if type(execution_generation) is not int or execution_generation < 0:
+            return None
+        document["execution_generation"] = execution_generation
+    return _serialize_request_safely(document)
+
+
+async def _respond_to_approval(  # noqa: PLR0913 - bindings plus one answer
+    http_client: httpx.AsyncClient,
+    base_url: httpx.URL,
+    headers: Mapping[str, str],
+    *,
+    run_id: str,
+    choice: ApprovalChoice,
+    request_id: str | None,
+    execution_generation: int | None,
+) -> None:
+    """Send one answer once and classify it by status alone.
+
+    The response body is never read. A status that arrived is the outcome, even
+    if releasing the response then fails or outlasts the deadline.
+    """
+    body = _approval_body(run_id, choice, request_id, execution_generation)
+    if body is None:
+        _raise_transport_failure(transient=False)
+    status_code: int | None = None
+    try:
+        async with (
+            asyncio.timeout(_APPROVAL_DEADLINE_SECONDS),
+            http_client.stream(
+                "POST",
+                _operation_url(base_url, f"/v1/runs/{run_id}/approval"),
+                headers={**headers, "Content-Type": "application/json"},
+                content=body,
+                timeout=_APPROVAL_REQUEST_TIMEOUT,
+                follow_redirects=False,
+            ) as response,
+        ):
+            status_code = response.status_code
+    except httpx.HTTPStatusError as error:
+        status_code = error.response.status_code
+    except Exception:  # noqa: BLE001, S110 - the status decides the outcome below
+        pass
+    if status_code is None:
+        _raise_transport_failure(transient=True)
+    if not httpx.codes.is_success(status_code):
+        raise _status_failure(status_code)
+
+
+type _Bindings = tuple[httpx.AsyncClient, httpx.URL, Mapping[str, str]]
+
+
+async def _run_bound_operation[ResultT](
+    bindings: _Bindings | None,
+    operation: Callable[
+        [httpx.AsyncClient, httpx.URL, Mapping[str, str]], Awaitable[ResultT]
+    ],
+) -> ResultT:
+    """Run one operation on active bindings without retaining them on failure."""
+    if bindings is None:
+        del operation
+        _raise_inactive_client()
+    result: ResultT | None = None
+    failure: BaseException | None = None
+    try:
+        result = await operation(*bindings)
+    except BaseException as caught:  # noqa: BLE001 - scrub on cancellation too
+        caught = caught.with_traceback(None)
+        failure = caught
+    bindings = None
+    del operation
+    if failure is not None:
+        _reraise_scrubbed_failure(failure)
+    return cast("ResultT", result)
 
 
 class HermesAgentApiClient:
@@ -619,9 +762,7 @@ class HermesAgentApiClient:
         if cleanup_failed:
             _raise_transport_failure(transient=True)
 
-    def _operation_bindings(
-        self,
-    ) -> tuple[httpx.AsyncClient, httpx.URL, Mapping[str, str]] | None:
+    def _operation_bindings(self) -> _Bindings | None:
         """Return active immutable operation bindings, if available."""
         active = self._active_http_client
         if active is None:
@@ -630,26 +771,43 @@ class HermesAgentApiClient:
 
     async def probe_capabilities(self) -> HermesCapabilities:
         """Fetch capabilities using this client's bound endpoint and auth."""
-        bindings = self._operation_bindings()
-        if bindings is None:
-            del self, bindings
-            _raise_inactive_client()
-        active, base_url, headers = bindings
-        bindings = None
+        operation = _run_bound_operation(
+            self._operation_bindings(), _probe_capabilities
+        )
         del self
-        result: HermesCapabilities | None = None
-        failure: BaseException | None = None
-        try:
-            result = await _probe_capabilities(active, base_url, headers)
-        except BaseException as caught:  # noqa: BLE001 - scrub on cancellation too
-            caught = caught.with_traceback(None)
-            failure = caught
-        active = None
-        base_url = None
-        headers = {}
-        if failure is not None:
-            _reraise_scrubbed_failure(failure)
-        return cast("HermesCapabilities", result)
+        return await operation
+
+    async def probe_toolsets(self) -> HermesToolsets:
+        """Fetch toolset states using this client's bound endpoint and auth."""
+        operation = _run_bound_operation(self._operation_bindings(), _probe_toolsets)
+        del self
+        return await operation
+
+    async def respond_to_approval(
+        self,
+        run_id: str,
+        choice: ApprovalChoice,
+        *,
+        request_id: str | None = None,
+        execution_generation: int | None = None,
+    ) -> None:
+        """Answer one pending tool approval, sending it at most once.
+
+        Pass the identifiers from the ApprovalRequestEvent being answered. After
+        a retryable HermesTransportError the answer may already have been applied.
+        """
+        operation = _run_bound_operation(
+            self._operation_bindings(),
+            partial(
+                _respond_to_approval,
+                run_id=run_id,
+                choice=choice,
+                request_id=request_id,
+                execution_generation=execution_generation,
+            ),
+        )
+        del self, run_id, choice, request_id, execution_generation
+        await operation
 
     async def stream_chat_events(
         self,

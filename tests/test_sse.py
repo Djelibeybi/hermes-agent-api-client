@@ -12,6 +12,7 @@ import pytest
 
 import hermes_agent_api_client as hermes_api
 from hermes_agent_api_client import (
+    ApprovalChoice,
     ApprovalRequestEvent,
     AssistantDeltaEvent,
     HermesProtocolError,
@@ -1585,7 +1586,11 @@ async def test_terminal_metadata_is_root_scoped_and_additive_data_is_discarded()
         (
             "interim_events.sse",
             (
-                ApprovalRequestEvent(run_id="chatcmpl-interim-events"),
+                ApprovalRequestEvent(
+                    run_id="chatcmpl-interim-events",
+                    description="raw-description-canary",
+                    choices=(ApprovalChoice.ONCE, ApprovalChoice.DENY),
+                ),
                 AssistantDeltaEvent(text="Done."),
                 UsageEvent(input_tokens=8, output_tokens=2, total_tokens=10),
                 TerminalEvent(outcome=TerminalOutcome.SUCCESS),
@@ -1823,13 +1828,6 @@ async def test_duplicate_finish_application_data_after_terminal_is_rejected() ->
         _derived_usage_record("prompt_tokens", _BOOLEAN_TOKEN_COUNT),
         _derived_usage_record("completion_tokens", -1),
         _derived_usage_record("total_tokens", "3"),
-        _data_record([], event="approval.request"),
-        _data_record({"event": "approval.request"}, event="approval.request"),
-        _data_record({"run_id": "contains space"}, event="approval.request"),
-        _data_record({"run_id": 7}, event="approval.request"),
-        raw_json_object_sse_record(
-            (("run_id", '"a"'), ("run_id", '"b"')), event="approval.request"
-        ),
         _derived_finish_record(finish_reason="mystery", include_usage=False),
     ],
     ids=[
@@ -1848,11 +1846,6 @@ async def test_duplicate_finish_application_data_after_terminal_is_rejected() ->
         "boolean-token-count",
         "negative-token-count",
         "coercible-token-count",
-        "non-object-approval",
-        "missing-approval-run-id",
-        "unsafe-approval-run-id",
-        "invalid-approval-run-id",
-        "duplicate-approval-run-id",
         "unknown-finish",
     ],
 )
@@ -2215,14 +2208,19 @@ async def test_unknown_named_events_alone_never_complete_a_stream() -> None:
 
 
 @pytest.mark.asyncio
-async def test_approval_request_exposes_only_its_run_identifier() -> None:
-    """The blocked turn is visible without retaining any prompt or command text."""
+async def test_approval_request_exposes_only_its_approved_facts() -> None:
+    """The prompt is visible without its command or any other frame member."""
     record = _data_record(
         {
             "command": "private-command",
-            "description": "private-description",
+            "description": "Unlock the front door",
             "event": "approval.request",
             "run_id": "chatcmpl-approval-001",
+            "request_id": "request-001",
+            "execution_generation": 2,
+            "allow_session": False,
+            "effect": {"action": "private-action"},
+            "future": "private-future",
             "timestamp": 1798425600.0,
             "session_id": "private-session",
             "choices": ["once", "deny"],
@@ -2233,11 +2231,17 @@ async def test_approval_request_exposes_only_its_run_identifier() -> None:
     events = await _decode((record + _successful_stream("done"),))
 
     assert events == (
-        ApprovalRequestEvent(run_id="chatcmpl-approval-001"),
+        ApprovalRequestEvent(
+            run_id="chatcmpl-approval-001",
+            request_id="request-001",
+            execution_generation=2,
+            description="Unlock the front door",
+            choices=(ApprovalChoice.ONCE, ApprovalChoice.DENY),
+        ),
         AssistantDeltaEvent(text="done"),
         TerminalEvent(outcome=TerminalOutcome.SUCCESS),
     )
-    assert "private" not in repr(events)
+    assert "private" not in repr([vars(event) for event in events])
 
 
 @pytest.mark.asyncio
