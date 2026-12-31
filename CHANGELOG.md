@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v0.5.1 (2026-12-31)
+
+### Bug Fixes
+
+- **deps**: Upgrade certifi and refresh the locked packages
+  ([`70a9798`](https://github.com/Djelibeybi/hermes-agent-api-client/commit/70a97988505faa9ec7a59e7ae4e004b8a86111d2))
+
+### Continuous Integration
+
+- Upgrade the pinned GitHub Actions
+  ([`b3efedf`](https://github.com/Djelibeybi/hermes-agent-api-client/commit/b3efedf3b35455d527e788660b3715a8f23c3fea))
+
+
 ## v0.5.0 (2026-12-31)
 
 ### Bug Fixes
