@@ -36,6 +36,9 @@ _INVALID_WHEEL_CONTENTS_MESSAGE = (
 _INVALID_SDIST_CONTENTS_MESSAGE = (
     "distribution verification failed: invalid source contents"
 )
+_INVALID_SDIST_FORMAT_MESSAGE = (
+    "distribution verification failed: source archive is not in pax format"
+)
 _INVALID_METADATA_MESSAGE = "distribution verification failed: invalid wheel metadata"
 _IMPORT_FAILURE_MESSAGE = (
     "distribution verification failed: isolated import check failed"
@@ -77,6 +80,9 @@ _MAX_METADATA_BYTES = 1_000_000
 _MAX_SDIST_MEMBERS = 512
 _MAX_SDIST_UNCOMPRESSED_BYTES = 10_000_000
 _MAX_SDIST_STREAM_BYTES = 11_000_000
+_TAR_BLOCK_BYTES = 512
+_TAR_MAGIC_FIELD = slice(257, 265)
+_POSIX_TAR_MAGIC = b"ustar\x0000"
 _ORDINARY_TAR_FILE_TYPES = frozenset({tarfile.REGTYPE, tarfile.AREGTYPE})
 _ISOLATED_IMPORT_SCRIPT = """
 import importlib
@@ -312,6 +318,13 @@ def _record_sdist_member(
     return total_uncompressed_bytes
 
 
+def _sdist_has_posix_headers(sdist_path: Path) -> bool:
+    """Return whether the first header has the POSIX magic pax archives use."""
+    with gzip.open(sdist_path) as sdist:
+        first_header = sdist.read(_TAR_BLOCK_BYTES)
+    return first_header[_TAR_MAGIC_FIELD] == _POSIX_TAR_MAGIC
+
+
 def _verify_sdist(sdist_path: Path) -> None:
     """Validate bounded source members without extracting their contents."""
     names: set[str] = set()
@@ -338,12 +351,15 @@ def _verify_sdist(sdist_path: Path) -> None:
                     regular_names,
                     total_uncompressed_bytes,
                 )
+        has_posix_headers = _sdist_has_posix_headers(sdist_path)
     except VerificationError:
         raise
     except (OSError, tarfile.TarError):
         _fail(_INVALID_SDIST_ARCHIVE_MESSAGE)
     if not _sdist_names_are_valid(names, regular_names):
         _fail(_INVALID_SDIST_CONTENTS_MESSAGE)
+    if not has_posix_headers:
+        _fail(_INVALID_SDIST_FORMAT_MESSAGE)
 
 
 def main(arguments: Sequence[str]) -> int:
