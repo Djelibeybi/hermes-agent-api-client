@@ -25,6 +25,9 @@ if TYPE_CHECKING:
 _INVALID_WHEEL_CONTENTS_MESSAGE = (
     "distribution verification failed: invalid wheel contents\n"
 )
+_INVALID_SDIST_FORMAT_MESSAGE = (
+    "distribution verification failed: source archive is not in pax format\n"
+)
 _INVALID_SDIST_CONTENTS_MESSAGE = (
     "distribution verification failed: invalid source contents\n"
 )
@@ -951,3 +954,23 @@ def test_distribution_verifier_rejects_gnu_sparse_members(
         expected_message=_INVALID_SDIST_CONTENTS_MESSAGE,
         canary=canary,
     )
+
+
+def test_distribution_verifier_rejects_gnu_format_sdist(
+    built_distributions: tuple[Path, Path],
+    tmp_path: Path,
+) -> None:
+    """PyPI requires pax archives, so GNU-style tar headers fail the gate."""
+    wheel_path, sdist_path = built_distributions
+    variant_path = tmp_path / "gnu-format.tar.gz"
+    _write_sdist_variant(
+        sdist_path,
+        variant_path,
+        archive_format=tarfile.GNU_FORMAT,
+    )
+
+    result = _run_distribution_verifier(wheel_path, variant_path)
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr == _INVALID_SDIST_FORMAT_MESSAGE
