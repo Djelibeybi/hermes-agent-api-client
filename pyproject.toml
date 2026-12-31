@@ -35,7 +35,7 @@ dev = [
   "pytest-asyncio==1.4.0",
   "pytest-cov==7.1.0",
   "respx==0.23.1",
-  "ruff==0.15.21",
+  "ruff==0.17.8",
 ]
 release = [
   "python-semantic-release>=10.7.0",
@@ -84,9 +84,14 @@ skip_covered = true
 line-length = 88
 target-version = "py313"
 
+[tool.ruff.format]
+# Planning records quote source as it was, so their code blocks stay untouched.
+exclude = [".planning/**", "docs/superpowers/**"]
+
 [tool.ruff.lint]
 select = ["ALL"]
-ignore = ["COM812", "D203", "D213", "ISC001"]
+# CPY001: LICENSE covers every file, so source files carry no copyright header.
+ignore = ["COM812", "CPY001", "D203", "D213", "ISC001"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["S101", "SLF001"]
