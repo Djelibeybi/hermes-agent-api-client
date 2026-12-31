@@ -2,6 +2,24 @@
 
 <!-- version list -->
 
+## v0.5.0 (2026-12-31)
+
+### Bug Fixes
+
+- **client**: Ignore injected client auth when answering approvals
+  ([`972deb9`](https://github.com/Djelibeybi/hermes-agent-api-client/commit/972deb97d97eb25e5e3b4a52ae92b4a72a0f8bbe))
+
+### Build System
+
+- Emit pax-format source distributions
+  ([`8cb743f`](https://github.com/Djelibeybi/hermes-agent-api-client/commit/8cb743f9692cb4f0a23119ad342941d9226dd188))
+
+### Features
+
+- **client**: Add toolset discovery and tool approvals
+  ([`a6f44fe`](https://github.com/Djelibeybi/hermes-agent-api-client/commit/a6f44fe264ac4bb591a5c546701e65bf03f52679))
+
+
 ## v0.4.0 (2026-12-31)
 
 ### Documentation
