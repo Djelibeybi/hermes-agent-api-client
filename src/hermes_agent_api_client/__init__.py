@@ -4,6 +4,7 @@ from importlib.metadata import version
 
 from .client import HermesAgentApiClient
 from .models import (
+    ApprovalRequestEvent,
     AssistantDeltaEvent,
     HermesCapabilities,
     HermesEvent,
@@ -28,6 +29,7 @@ from .protocol import (
 __version__ = version("hermes-agent-api-client")
 
 __all__ = [
+    "ApprovalRequestEvent",
     "AssistantDeltaEvent",
     "HermesAgentApiClient",
     "HermesAuthenticationError",

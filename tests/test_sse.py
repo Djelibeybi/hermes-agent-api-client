@@ -12,6 +12,7 @@ import pytest
 
 import hermes_agent_api_client as hermes_api
 from hermes_agent_api_client import (
+    ApprovalRequestEvent,
     AssistantDeltaEvent,
     HermesProtocolError,
     HermesTransportError,
@@ -353,7 +354,7 @@ _ACCEPTED_ERROR_METADATA = tuple(
     )
     for completed, failed, partial, error_code in product(
         (_OMITTED, False),
-        (_OMITTED, True),
+        (_OMITTED, False, True),
         (False, True),
         (_OMITTED, "agent_error", "future_safe_error"),
     )
@@ -1244,7 +1245,13 @@ async def test_error_terminal_accepts_only_the_total_upstream_error_rows(
         ("length", _terminal_metadata(partial=False)),
         ("length", _terminal_metadata(error_code="agent_error")),
         ("error", _terminal_metadata(partial=False, completed=True)),
-        ("error", _terminal_metadata(partial=False, failed=False)),
+        ("error", _terminal_metadata(partial=False, completed=True, failed=False)),
+        ("cancelled", _terminal_metadata(completed=True)),
+        ("cancelled", _terminal_metadata(failed=True)),
+        (
+            "length",
+            _terminal_metadata(failed=True, error_code="iteration_budget_exhausted"),
+        ),
     ],
     ids=[
         "stop-completed-false",
@@ -1256,7 +1263,10 @@ async def test_error_terminal_accepts_only_the_total_upstream_error_rows(
         "length-partial-false",
         "length-wrong-code",
         "error-completed-true",
-        "error-failed-false",
+        "error-completed-true-failed-false",
+        "cancelled-completed-true",
+        "cancelled-failed-true",
+        "budget-failed-true",
     ],
 )
 async def test_contradictory_terminal_rows_fail_without_precedence(
@@ -1274,7 +1284,7 @@ async def test_contradictory_terminal_rows_fail_without_precedence(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("finish_reason", ["stop", "length", "error"])
+@pytest.mark.parametrize("finish_reason", ["stop", "length", "error", "cancelled"])
 @pytest.mark.parametrize(
     ("field", "value"),
     [
@@ -1315,17 +1325,76 @@ async def test_present_terminal_metadata_requires_exact_types_and_bounds(
 
 
 @pytest.mark.asyncio
-async def test_error_requires_root_hermes_and_present_exact_partial() -> None:
-    """D-10 rejects both a missing root and an omitted error partial flag."""
-    invalid_metadata: tuple[object, ...] = (_OMITTED, {})
-    for hermes in invalid_metadata:
-        with pytest.raises(HermesProtocolError):
-            await _decode(
-                (
-                    _terminal_record(finish_reason="error", hermes=hermes)
-                    + _canonical_records()[6],
-                )
+async def test_error_with_root_hermes_requires_present_exact_partial() -> None:
+    """D-10 rejects a present lifecycle root that omits the error partial flag."""
+    with pytest.raises(HermesProtocolError):
+        await _decode(
+            (
+                _terminal_record(finish_reason="error", hermes={})
+                + _canonical_records()[6],
             )
+        )
+
+
+@pytest.mark.asyncio
+async def test_error_without_root_hermes_is_an_unknown_upstream_error() -> None:
+    """The server's mid-stream crash frame carries no lifecycle facts at all."""
+    assert await _decode(
+        (_terminal_record(finish_reason="error") + _canonical_records()[6],)
+    ) == (
+        TerminalEvent(
+            outcome=TerminalOutcome.UPSTREAM_ERROR,
+            partial=False,
+            failure_reason=TerminalFailureReason.UNKNOWN,
+        ),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("partial", [_OMITTED, False, True])
+@pytest.mark.parametrize("error_code", [_OMITTED, "agent_error", "future_safe_error"])
+async def test_cancelled_terminal_is_a_distinct_outcome_without_a_reason(
+    partial: object,
+    error_code: object,
+) -> None:
+    """An interrupted turn is neither a success nor an upstream failure."""
+    hermes = _terminal_metadata(
+        completed=False, failed=False, partial=partial, error_code=error_code
+    )
+    record = _terminal_record(finish_reason="cancelled", hermes=hermes)
+
+    assert await _decode((record + _canonical_records()[6],)) == (
+        TerminalEvent(
+            outcome=TerminalOutcome.CANCELLED,
+            partial=partial is True,
+            failure_reason=None,
+        ),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("partial", [_OMITTED, False, True])
+@pytest.mark.parametrize("completed", [_OMITTED, False, True])
+async def test_exhausted_iteration_budget_is_a_distinct_length_reason(
+    partial: object,
+    completed: object,
+) -> None:
+    """A budget-capped wrap-up is a length terminal that keeps the partial flag."""
+    hermes = _terminal_metadata(
+        completed=completed,
+        failed=False,
+        partial=partial,
+        error_code="iteration_budget_exhausted",
+    )
+    record = _terminal_record(finish_reason="length", hermes=hermes)
+
+    assert await _decode((record + _canonical_records()[6],)) == (
+        TerminalEvent(
+            outcome=TerminalOutcome.LENGTH,
+            partial=partial is True,
+            failure_reason=TerminalFailureReason.ITERATION_BUDGET_EXHAUSTED,
+        ),
+    )
 
 
 @pytest.mark.asyncio
@@ -1473,6 +1542,55 @@ async def test_terminal_metadata_is_root_scoped_and_additive_data_is_discarded()
                 ),
             ),
         ),
+        (
+            "terminal_unfinished_error.sse",
+            (
+                UsageEvent(input_tokens=8, output_tokens=2, total_tokens=10),
+                TerminalEvent(
+                    outcome=TerminalOutcome.UPSTREAM_ERROR,
+                    partial=False,
+                    failure_reason=TerminalFailureReason.AGENT_ERROR,
+                ),
+            ),
+        ),
+        (
+            "terminal_crash.sse",
+            (
+                TerminalEvent(
+                    outcome=TerminalOutcome.UPSTREAM_ERROR,
+                    partial=False,
+                    failure_reason=TerminalFailureReason.UNKNOWN,
+                ),
+            ),
+        ),
+        (
+            "terminal_cancelled.sse",
+            (
+                UsageEvent(input_tokens=8, output_tokens=2, total_tokens=10),
+                TerminalEvent(outcome=TerminalOutcome.CANCELLED),
+            ),
+        ),
+        (
+            "terminal_iteration_budget.sse",
+            (
+                AssistantDeltaEvent(text="Here is what I found."),
+                UsageEvent(input_tokens=8, output_tokens=6, total_tokens=14),
+                TerminalEvent(
+                    outcome=TerminalOutcome.LENGTH,
+                    partial=False,
+                    failure_reason=TerminalFailureReason.ITERATION_BUDGET_EXHAUSTED,
+                ),
+            ),
+        ),
+        (
+            "interim_events.sse",
+            (
+                ApprovalRequestEvent(run_id="chatcmpl-interim-events"),
+                AssistantDeltaEvent(text="Done."),
+                UsageEvent(input_tokens=8, output_tokens=2, total_tokens=10),
+                TerminalEvent(outcome=TerminalOutcome.SUCCESS),
+            ),
+        ),
     ],
 )
 async def test_terminal_evidence_fixtures_map_to_exact_safe_public_events(
@@ -1489,15 +1607,18 @@ async def test_terminal_evidence_fixtures_map_to_exact_safe_public_events(
 
 
 @pytest.mark.asyncio
-async def test_tagged_task_exception_contradiction_fails_without_public_prefix() -> (
-    None
-):
-    """The canonical completed/failed contradiction cannot yield usage or terminal."""
-    payload = load_golden_bytes(
-        "chat_completions/terminal_task_exception_contradiction.sse"
-    )
+async def test_task_exception_is_an_upstream_error() -> None:
+    """A raised agent task is a failed turn even though completed stays true."""
+    payload = load_golden_bytes("chat_completions/terminal_task_exception.sse")
 
-    assert await _decode_prefix_before_failure((payload,)) == ()
+    assert await _decode((payload,)) == (
+        UsageEvent(input_tokens=0, output_tokens=0, total_tokens=0),
+        TerminalEvent(
+            outcome=TerminalOutcome.UPSTREAM_ERROR,
+            partial=False,
+            failure_reason=TerminalFailureReason.AGENT_ERROR,
+        ),
+    )
 
 
 @pytest.mark.asyncio
@@ -1573,7 +1694,7 @@ async def test_raw_terminal_errors_and_unknown_codes_are_never_retained() -> Non
         finish_reason="error",
         hermes={
             "completed": True,
-            "failed": True,
+            "failed": False,
             "partial": False,
             "error": {"message": rejected_canaries[1]},
         },
@@ -1702,13 +1823,12 @@ async def test_duplicate_finish_application_data_after_terminal_is_rejected() ->
         _derived_usage_record("prompt_tokens", _BOOLEAN_TOKEN_COUNT),
         _derived_usage_record("completion_tokens", -1),
         _derived_usage_record("total_tokens", "3"),
-        _data_record(
-            {
-                "toolCallId": "call-contract-001",
-                "tool": "home_assistant",
-                "status": "running",
-            },
-            event="hermes.unknown",
+        _data_record([], event="approval.request"),
+        _data_record({"event": "approval.request"}, event="approval.request"),
+        _data_record({"run_id": "contains space"}, event="approval.request"),
+        _data_record({"run_id": 7}, event="approval.request"),
+        raw_json_object_sse_record(
+            (("run_id", '"a"'), ("run_id", '"b"')), event="approval.request"
         ),
         _derived_finish_record(finish_reason="mystery", include_usage=False),
     ],
@@ -1728,12 +1848,16 @@ async def test_duplicate_finish_application_data_after_terminal_is_rejected() ->
         "boolean-token-count",
         "negative-token-count",
         "coercible-token-count",
-        "unknown-event",
+        "non-object-approval",
+        "missing-approval-run-id",
+        "unsafe-approval-run-id",
+        "invalid-approval-run-id",
+        "duplicate-approval-run-id",
         "unknown-finish",
     ],
 )
-async def test_malformed_or_unknown_application_records_fail(record: bytes) -> None:
-    """Unknown names, reasons, JSON, and application shapes fail closed."""
+async def test_malformed_application_records_fail(record: bytes) -> None:
+    """Unknown finish reasons and malformed known records fail closed."""
     done = _canonical_records()[6]
     with pytest.raises(HermesProtocolError):
         await _decode((record + done,))
@@ -2039,13 +2163,81 @@ async def test_early_close_cancellation_propagates_unchanged() -> None:
 
 
 @pytest.mark.asyncio
-async def test_empty_delta_without_semantics_is_rejected() -> None:
-    """A chat chunk must carry role, content, usage, or a finish reason."""
-    record = _data_record(
-        cast("object", {"choices": [{"delta": {}, "finish_reason": None}]})
+@pytest.mark.parametrize(
+    "delta",
+    [{}, {"reasoning_content": "private-reasoning"}, {"reasoning_content": None}],
+    ids=["empty", "reasoning", "null-reasoning"],
+)
+async def test_delta_without_approved_content_is_an_accepted_noop(
+    delta: dict[str, object],
+) -> None:
+    """Additive delta members such as model reasoning never become an event."""
+    record = _data_record({"choices": [{"delta": delta, "finish_reason": None}]})
+
+    assert await _decode((record + _successful_stream("answer"),)) == (
+        AssistantDeltaEvent(text="answer"),
+        TerminalEvent(outcome=TerminalOutcome.SUCCESS),
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bytewise", [False, True], ids=["whole", "bytewise"])
+@pytest.mark.parametrize(
+    "record",
+    [
+        _data_record({"kind": "wait", "text": "private"}, event="hermes.status"),
+        _data_record([], event="hermes.future"),
+        b"event: hermes.future\ndata: {not-json}\n\n",
+    ],
+    ids=["status", "future", "future-non-json"],
+)
+async def test_unknown_named_events_are_ignored(
+    record: bytes,
+    bytewise: object,
+) -> None:
+    """An event outside the contract cannot break or alter a valid stream."""
+    payload = record + _successful_stream("answer")
+    parts = partition_bytes(payload) if bytewise else (payload,)
+
+    assert await _decode(parts) == (
+        AssistantDeltaEvent(text="answer"),
+        TerminalEvent(outcome=TerminalOutcome.SUCCESS),
+    )
+
+
+@pytest.mark.asyncio
+async def test_unknown_named_events_alone_never_complete_a_stream() -> None:
+    """Ignoring an event does not stand in for the required terminal."""
+    record = _data_record({"text": "private"}, event="hermes.status")
+
     with pytest.raises(HermesProtocolError):
         await _decode((record,))
+
+
+@pytest.mark.asyncio
+async def test_approval_request_exposes_only_its_run_identifier() -> None:
+    """The blocked turn is visible without retaining any prompt or command text."""
+    record = _data_record(
+        {
+            "command": "private-command",
+            "description": "private-description",
+            "event": "approval.request",
+            "run_id": "chatcmpl-approval-001",
+            "timestamp": 1798425600.0,
+            "session_id": "private-session",
+            "choices": ["once", "deny"],
+        },
+        event="approval.request",
+    )
+
+    events = await _decode((record + _successful_stream("done"),))
+
+    assert events == (
+        ApprovalRequestEvent(run_id="chatcmpl-approval-001"),
+        AssistantDeltaEvent(text="done"),
+        TerminalEvent(outcome=TerminalOutcome.SUCCESS),
+    )
+    assert "private" not in repr(events)
 
 
 @pytest.mark.asyncio

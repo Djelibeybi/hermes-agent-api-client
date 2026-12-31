@@ -217,6 +217,7 @@ def test_public_exports_are_exact() -> None:
     import hermes_agent_api_client  # noqa: PLC0415
 
     assert set(hermes_agent_api_client.__all__) == {
+        "ApprovalRequestEvent",
         "AssistantDeltaEvent",
         "HermesAgentApiClient",
         "HermesAuthenticationError",
@@ -265,6 +266,7 @@ def test_conversation_event_enums_are_available_through_star_import() -> None:
     assert tuple(tool_status.__members__) == ("RUNNING", "COMPLETED")
     assert tuple(failure_reason.__members__) == (
         "OUTPUT_TRUNCATED",
+        "ITERATION_BUDGET_EXHAUSTED",
         "AGENT_ERROR",
         "UNKNOWN",
     )

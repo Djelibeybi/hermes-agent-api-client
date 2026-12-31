@@ -37,7 +37,8 @@ _CAPABILITY_REQUEST_TIMEOUT = httpx.Timeout(10.0)
 _CAPABILITIES_DEADLINE_SECONDS = 10.0
 _MAX_CAPABILITIES_BYTES = 65_536
 
-# Hermes v2026.7.7.2 emits SSE keepalives after 30 seconds of inactivity.
+# Hermes v1.1.2 emits SSE keepalives after 10 seconds of inactivity; releases up
+# to v2026.7.7.2 wait 30 seconds, so the bound keeps tolerating the longer interval.
 _HERMES_SSE_KEEPALIVE_SECONDS = 30.0
 # A 15-second margin tolerates normal keepalive scheduling and network jitter.
 _CHAT_STREAM_READ_TIMEOUT_SECONDS = 45.0

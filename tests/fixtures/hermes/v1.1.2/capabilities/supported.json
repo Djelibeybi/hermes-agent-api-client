@@ -18,16 +18,25 @@
     "responses_api": true,
     "responses_streaming": true,
     "run_submission": true,
+    "runs_idempotency": {
+      "supported": true,
+      "durable": true,
+      "retention_seconds": 86400
+    },
     "run_status": true,
     "run_events_sse": true,
     "run_stop": true,
+    "run_steer": true,
     "run_approval_response": true,
     "tool_progress_events": true,
     "approval_events": true,
     "session_resources": true,
+    "model_options": true,
     "session_chat": true,
     "session_chat_streaming": true,
     "session_fork": true,
+    "session_model_lock": true,
+    "reasoning_streaming": true,
     "admin_config_rw": false,
     "jobs_admin": false,
     "memory_write_api": false,
@@ -36,6 +45,9 @@
     "realtime_voice": false,
     "session_continuity_header": "X-Hermes-Session-Id",
     "session_key_header": "X-Hermes-Session-Key",
+    "run_unknown_resolution": true,
+    "run_cancel": true,
+    "run_if_busy": true,
     "cors": false
   },
   "endpoints": {
@@ -50,6 +62,10 @@
     "models": {
       "method": "GET",
       "path": "/v1/models"
+    },
+    "model_options": {
+      "method": "GET",
+      "path": "/api/model/options"
     },
     "chat_completions": {
       "method": "POST",
@@ -75,9 +91,21 @@
       "method": "POST",
       "path": "/v1/runs/{run_id}/approval"
     },
+    "run_steer": {
+      "method": "POST",
+      "path": "/v1/runs/{run_id}/steer"
+    },
+    "run_unknown_resolution": {
+      "method": "POST",
+      "path": "/v1/runs/{run_id}/resolve-unknown"
+    },
     "run_stop": {
       "method": "POST",
       "path": "/v1/runs/{run_id}/stop"
+    },
+    "run_cancel": {
+      "method": "POST",
+      "path": "/v1/runs/{run_id}/cancel"
     },
     "skills": {
       "method": "GET",
@@ -122,6 +150,10 @@
     "session_chat_stream": {
       "method": "POST",
       "path": "/api/sessions/{session_id}/chat/stream"
+    },
+    "session_model_lock": {
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/model"
     }
   }
 }

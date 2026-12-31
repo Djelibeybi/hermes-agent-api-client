@@ -17,6 +17,7 @@ from pydantic import ValidationError
 import hermes_agent_api_client as hermes_api
 import hermes_agent_api_client.models as hermes_models
 from hermes_agent_api_client import (
+    ApprovalRequestEvent,
     AssistantDeltaEvent,
     HermesAuthenticationError,
     HermesCapabilities,
@@ -48,7 +49,7 @@ from tests.helpers.hermes import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
-_EVENT_RECORD_COUNT = 7
+_EVENT_RECORD_COUNT = 9
 _MODEL_MAX_LENGTH = 255
 _LIFECYCLE_TEXT_MAX_LENGTH = 256
 _HOSTILE_ACCESS_CANARY = "hostile-mapping-access-canary"
@@ -174,7 +175,7 @@ def _assert_package_traceback_is_scrubbed(
 
 
 def test_capability_fixture_matches_immutable_tag_provenance() -> None:
-    """The complete captured handler bytes match their immutable provenance."""
+    """The complete derived handler bytes match their immutable provenance."""
     payload = load_golden_bytes("capabilities/supported.json")
     provenance = load_golden_json("provenance.json")
     capability_entry = next(
@@ -182,9 +183,9 @@ def test_capability_fixture_matches_immutable_tag_provenance() -> None:
         for entry in provenance["fixtures"]
         if entry["path"] == "capabilities/supported.json"
     )
-    assert provenance["hermes_release"] == "v2026.7.7.2"
-    assert provenance["source_commit"] == ("9de9c25f620ff7f1ce0fd5457d596052d5159596")
-    assert capability_entry["evidence_kind"] == "immutable-tag-capture"
+    assert provenance["hermes_release"] == "v1.1.2"
+    assert provenance["source_commit"] == ("d8778557d325ba4ad5c7da02ec9717c7e7b72e66")
+    assert capability_entry["evidence_kind"] == "tag-source-derived"
     assert hashlib.sha256(payload).hexdigest() == capability_entry["sha256"]
     assert json.loads(payload)["model"] == "hermes-agent"
 
@@ -720,11 +721,12 @@ def test_validation_is_deterministic_under_replay_and_concurrency() -> None:
 
 
 def test_stream_vocabulary_is_closed_immutable_and_text_safe() -> None:
-    """Seven isolated records use five closed event variants safely."""
+    """Nine isolated records use six closed event variants safely."""
     event_types = set(get_args(HermesEvent.__value__))
     assert event_types == {
         AssistantDeltaEvent,
         ToolProgressEvent,
+        ApprovalRequestEvent,
         UsageEvent,
         KeepaliveEvent,
         TerminalEvent,
@@ -737,10 +739,12 @@ def test_stream_vocabulary_is_closed_immutable_and_text_safe() -> None:
             tool_name="home_assistant",
             status=hermes_api.ToolProgressStatus.RUNNING,
         ),
+        ApprovalRequestEvent(run_id="chatcmpl-contract-001"),
         UsageEvent(input_tokens=2, output_tokens=3, total_tokens=5),
         KeepaliveEvent(),
         TerminalEvent(outcome=TerminalOutcome.SUCCESS),
         TerminalEvent(outcome=TerminalOutcome.LENGTH),
+        TerminalEvent(outcome=TerminalOutcome.CANCELLED),
         TerminalEvent(outcome=TerminalOutcome.UPSTREAM_ERROR),
     )
 
@@ -759,6 +763,7 @@ def test_conversation_event_enums_are_closed_and_stable() -> None:
     )
     assert tuple(hermes_api.TerminalFailureReason) == (
         hermes_api.TerminalFailureReason.OUTPUT_TRUNCATED,
+        hermes_api.TerminalFailureReason.ITERATION_BUDGET_EXHAUSTED,
         hermes_api.TerminalFailureReason.AGENT_ERROR,
         hermes_api.TerminalFailureReason.UNKNOWN,
     )

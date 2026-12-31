@@ -26,6 +26,7 @@ class TerminalOutcome(StrEnum):
 
     SUCCESS = "success"
     LENGTH = "length"
+    CANCELLED = "cancelled"
     UPSTREAM_ERROR = "upstream_error"
 
 
@@ -40,6 +41,7 @@ class TerminalFailureReason(StrEnum):
     """Safe bounded reasons for a non-success terminal event."""
 
     OUTPUT_TRUNCATED = "output_truncated"
+    ITERATION_BUDGET_EXHAUSTED = "iteration_budget_exhausted"
     AGENT_ERROR = "agent_error"
     UNKNOWN = "unknown"
 
@@ -103,6 +105,21 @@ class ToolProgressEvent(_FrozenModel):
         return _require_lifecycle_text(value)
 
 
+class ApprovalRequestEvent(_FrozenModel):
+    """A turn that is blocked until a pending tool approval is resolved.
+
+    The run identifier addresses the server's run-approval endpoint. Prompt,
+    command, and choice details stay on the server.
+    """
+
+    run_id: str
+
+    @field_validator("run_id", mode="before")
+    @classmethod
+    def _require_exact_lifecycle_text(cls, value: object) -> str:
+        return _require_lifecycle_text(value)
+
+
 class UsageEvent(_FrozenModel):
     """Token usage reported by Hermes for one stream."""
 
@@ -128,6 +145,7 @@ class TerminalEvent(_FrozenModel):
 type HermesEvent = (
     AssistantDeltaEvent
     | ToolProgressEvent
+    | ApprovalRequestEvent
     | UsageEvent
     | KeepaliveEvent
     | TerminalEvent

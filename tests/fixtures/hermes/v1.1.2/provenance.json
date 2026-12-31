@@ -1,0 +1,725 @@
+{
+  "schema_version": 3,
+  "hermes_release": "v1.1.2",
+  "source_repository": "https://github.com/NousResearch/hermes-agent",
+  "source_commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+  "release_verification": {
+    "checked_at": "2026-12-31",
+    "canonical_tag": "v1.1.2",
+    "canonical_tag_object": "e143806669d1f8ae13c5d965afc4959afe017f7a",
+    "canonical_peeled_commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+    "observed_latest_numeric_tag": "v1.1.2",
+    "observed_latest_peeled_commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+    "compatibility_disposition": "canonical-current"
+  },
+  "evidence_scope": {
+    "contract": "isolated-hermes-client",
+    "claims": [
+      "capabilities-response-shape",
+      "chat-completions-sse-shape"
+    ],
+    "does_not_prove": [
+      "home-assistant-lifecycle",
+      "credential-repair",
+      "home-assistant-control",
+      "live-server-compatibility"
+    ],
+    "live_server_tested": false
+  },
+  "fixtures": [
+    {
+      "path": "capabilities/supported.json",
+      "sha256": "3464410c944d3caa2b45b94b36ce3620bca294797f4a773cfd15a3e0a202a072",
+      "hermes_release": "v1.1.2",
+      "source_commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+      "purpose": "Complete capability document derived from the tagged handler source.",
+      "fixture_kind": "capabilities",
+      "evidence_kind": "tag-source-derived",
+      "reproduction": {
+        "mode": "detached-tag-source-derivation",
+        "procedure": [
+          "Read the tagged static feature flags and endpoint table as literals without executing upstream code.",
+          "Assemble the document in the order the tagged capability handler emits it, for the declared configuration.",
+          "Serialize the object with two-space JSON indentation and one trailing newline, then record the SHA-256."
+        ],
+        "configuration": {
+          "authentication": "configured-bearer-required",
+          "active_profile": "default",
+          "api_server_model_name": "unset",
+          "fallback_model": "hermes-agent",
+          "session_authority": true,
+          "durable_run_idempotency": true,
+          "cors": false,
+          "handler_invoked": false,
+          "live_server_invoked": false
+        }
+      },
+      "semantic_assertions": [
+        "derived document identifies hermes.api_server.capabilities on hermes-agent",
+        "fallback model is advertised exactly as hermes-agent",
+        "bearer authentication is required",
+        "chat completions and streaming are enabled",
+        "additive runtime, feature, and endpoint fields are preserved in the derivation"
+      ],
+      "evidence_date": "2026-12-31",
+      "source_refs": [
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server.py",
+          "line_start": 49,
+          "line_end": 81,
+          "anchor_sha256": "76a471ff772d1c3f9c594bcfe4b9f64872be430ea2485c0ae8f572718f15d2b8",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server.py#L49-L81"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server.py",
+          "line_start": 2284,
+          "line_end": 2309,
+          "anchor_sha256": "8f866aaeb3448a979aef9a22380b3d60e6220d15738e2d0bb18b9860b4cd7891",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server.py#L2284-L2309"
+        }
+      ]
+    },
+    {
+      "path": "chat_completions/complete.sse",
+      "sha256": "f633ab76231cdfd972c776a2e9f7d675746a355064f8e4544856b365ecf88281",
+      "hermes_release": "v1.1.2",
+      "source_commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+      "purpose": "Canonical complete chat-completions stream with role, ordered content, tool progress, keepalive, usage, stop, and DONE records.",
+      "fixture_kind": "chat-completions-sse",
+      "evidence_kind": "synthetic-derived",
+      "reproduction": {
+        "mode": "manual-reviewed-derivation",
+        "procedure": [
+          "Inspect each documented SSE emission branch at the pinned source commit and tag.",
+          "Construct one LF-delimited sequence containing role, content, tool progress, keepalive, content, usage with stop, and DONE records in source order.",
+          "Replace runtime values with the declared deterministic fixture configuration, preserve one blank line between records, and update the reviewed SHA-256."
+        ],
+        "configuration": {
+          "stream": true,
+          "id": "chatcmpl-hermes-contract",
+          "model": "hermes-contract",
+          "created": 1784000000,
+          "tool_call_id": "call-contract-001",
+          "assistant_content": "The lamp is on.",
+          "live_server_invoked": false
+        }
+      },
+      "semantic_assertions": [
+        "assistant content deltas remain ordered",
+        "tool progress and keepalive records remain non-content events",
+        "usage accompanies the stop finish record",
+        "DONE follows the finish record as Hermes framing confirmation"
+      ],
+      "evidence_date": "2026-12-31",
+      "source_refs": [
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 1177,
+          "line_end": 1273,
+          "anchor_sha256": "91b6d58aa1e32ff698016058e919d6c06c2cdad5a614d26c301abefa7d680603",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L1177-L1273"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 992,
+          "line_end": 1008,
+          "anchor_sha256": "ce34cbfc05d689e966c853bf01897b4105497c5f5cb89dba0ffadb632925b209",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L992-L1008"
+        }
+      ]
+    },
+    {
+      "path": "chat_completions/tool_progress_pair.sse",
+      "sha256": "517f939e9dbdb3d2d16b876846e0458684a99999b2b5e541d3583a1a2ef826db",
+      "hermes_release": "v1.1.2",
+      "source_commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+      "evidence_date": "2026-12-31",
+      "purpose": "Immutable source-derived sequence proving ordered running and completed records with one correlated tool call ID.",
+      "fixture_kind": "chat-completions-sse",
+      "evidence_kind": "tag-source-derived",
+      "source_refs": [
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 992,
+          "line_end": 1008,
+          "anchor_sha256": "ce34cbfc05d689e966c853bf01897b4105497c5f5cb89dba0ffadb632925b209",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L992-L1008"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 1177,
+          "line_end": 1273,
+          "anchor_sha256": "91b6d58aa1e32ff698016058e919d6c06c2cdad5a614d26c301abefa7d680603",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L1177-L1273"
+        }
+      ],
+      "reproduction": {
+        "mode": "detached-tag-source-derivation",
+        "procedure": [
+          "Verify that annotated tag v1.1.2 peels to the recorded commit.",
+          "Confirm that the referenced serializer branches still emit this record sequence unchanged.",
+          "Hash the complete immutable LF-delimited byte sequence."
+        ],
+        "configuration": {
+          "tool": "terminal",
+          "tool_call_id": "call_terminal_1",
+          "statuses": [
+            "running",
+            "completed"
+          ],
+          "live_server_invoked": false
+        }
+      },
+      "semantic_assertions": [
+        "running precedes completed",
+        "both lifecycle records carry toolCallId call_terminal_1",
+        "both lifecycle records name the terminal tool",
+        "emoji and label occur only on the running record where tagged source emits them",
+        "a valid stop chunk and DONE marker complete the evidence sequence"
+      ]
+    },
+    {
+      "path": "chat_completions/terminal_length.sse",
+      "sha256": "fae588ae1f37cc6ad695b17024ccb9da7b921585a86491ad4a704084fc236f70",
+      "hermes_release": "v1.1.2",
+      "source_commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+      "evidence_date": "2026-12-31",
+      "purpose": "Immutable source-derived length terminal row with exact lifecycle booleans, output_truncated code, raw ignored error canaries, and DONE framing.",
+      "fixture_kind": "chat-completions-sse",
+      "evidence_kind": "tag-source-derived",
+      "source_refs": [
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 75,
+          "line_end": 93,
+          "anchor_sha256": "9eb9d2d2981fb98ccffb3a84849644d8de101cde5a12502642dc711faee82dfc",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L75-L93"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 150,
+          "line_end": 155,
+          "anchor_sha256": "6fafe96b32e9615f62640b842b685703a5b5835901d24e2fc5ff72354321a762",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L150-L155"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 1177,
+          "line_end": 1273,
+          "anchor_sha256": "91b6d58aa1e32ff698016058e919d6c06c2cdad5a614d26c301abefa7d680603",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L1177-L1273"
+        }
+      ],
+      "reproduction": {
+        "mode": "detached-tag-source-derivation",
+        "procedure": [
+          "Verify that annotated tag v1.1.2 peels to the recorded commit.",
+          "Confirm that the referenced serializer branches still emit this record sequence unchanged.",
+          "Hash the complete immutable LF-delimited byte sequence."
+        ],
+        "configuration": {
+          "finish_reason": "length",
+          "completed": false,
+          "partial": true,
+          "failed": false,
+          "error_code": "output_truncated",
+          "live_server_invoked": false
+        }
+      },
+      "semantic_assertions": [
+        "finish_reason is length",
+        "completed is false, partial is true, and failed is false",
+        "error_code is output_truncated",
+        "raw root and hermes error values are ignored canaries rather than public facts",
+        "DONE follows the terminal chunk"
+      ]
+    },
+    {
+      "path": "chat_completions/terminal_agent_error.sse",
+      "sha256": "1297a3084179248f5deaed1745a6c91ad948d27b126c5ff641571e39edab56b9",
+      "hermes_release": "v1.1.2",
+      "source_commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+      "evidence_date": "2026-12-31",
+      "purpose": "Immutable source-derived valid agent-error terminal row with the exact server partial boolean and raw ignored error canaries.",
+      "fixture_kind": "chat-completions-sse",
+      "evidence_kind": "tag-source-derived",
+      "source_refs": [
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 75,
+          "line_end": 93,
+          "anchor_sha256": "9eb9d2d2981fb98ccffb3a84849644d8de101cde5a12502642dc711faee82dfc",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L75-L93"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 150,
+          "line_end": 155,
+          "anchor_sha256": "6fafe96b32e9615f62640b842b685703a5b5835901d24e2fc5ff72354321a762",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L150-L155"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 1177,
+          "line_end": 1273,
+          "anchor_sha256": "91b6d58aa1e32ff698016058e919d6c06c2cdad5a614d26c301abefa7d680603",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L1177-L1273"
+        }
+      ],
+      "reproduction": {
+        "mode": "detached-tag-source-derivation",
+        "procedure": [
+          "Verify that annotated tag v1.1.2 peels to the recorded commit.",
+          "Confirm that the referenced serializer branches still emit this record sequence unchanged.",
+          "Hash the complete immutable LF-delimited byte sequence."
+        ],
+        "configuration": {
+          "finish_reason": "error",
+          "completed": false,
+          "partial": false,
+          "failed": true,
+          "error_code": "agent_error",
+          "live_server_invoked": false
+        }
+      },
+      "semantic_assertions": [
+        "finish_reason is error",
+        "completed is false, partial is false, and failed is true",
+        "error_code is agent_error",
+        "raw root and hermes error values are ignored canaries rather than public facts",
+        "DONE follows the terminal chunk"
+      ]
+    },
+    {
+      "path": "chat_completions/terminal_task_exception.sse",
+      "sha256": "4eac02e13babe10e9b957d38f460e081d65f4e99bbfc4fea3772f58fc40cb6c6",
+      "hermes_release": "v1.1.2",
+      "source_commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+      "evidence_date": "2026-12-31",
+      "purpose": "Agent-task exception terminal row, where the server defaults completed to true and forces failed to true.",
+      "fixture_kind": "chat-completions-sse",
+      "evidence_kind": "tag-source-derived",
+      "source_refs": [
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 75,
+          "line_end": 93,
+          "anchor_sha256": "9eb9d2d2981fb98ccffb3a84849644d8de101cde5a12502642dc711faee82dfc",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L75-L93"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 150,
+          "line_end": 155,
+          "anchor_sha256": "6fafe96b32e9615f62640b842b685703a5b5835901d24e2fc5ff72354321a762",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L150-L155"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 1177,
+          "line_end": 1273,
+          "anchor_sha256": "91b6d58aa1e32ff698016058e919d6c06c2cdad5a614d26c301abefa7d680603",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L1177-L1273"
+        }
+      ],
+      "reproduction": {
+        "mode": "detached-tag-source-derivation",
+        "procedure": [
+          "Verify that annotated tag v1.1.2 peels to the recorded commit.",
+          "Confirm that the referenced serializer branches still emit this record sequence unchanged.",
+          "Hash the complete immutable LF-delimited byte sequence."
+        ],
+        "configuration": {
+          "finish_reason": "error",
+          "completed": true,
+          "partial": false,
+          "failed": true,
+          "error_code": "agent_error",
+          "expected_disposition": "accept-as-upstream-error",
+          "live_server_invoked": false
+        }
+      },
+      "semantic_assertions": [
+        "finish_reason is error",
+        "completed and failed are both true because the raised task returned no result",
+        "the expected client disposition is an upstream_error terminal",
+        "raw root and hermes error values are ignored canaries rather than public facts",
+        "DONE follows the terminal chunk"
+      ]
+    },
+    {
+      "path": "chat_completions/terminal_design_matrix.json",
+      "sha256": "f17fe30cd9dd1675afc1177c4d0d05f2f42b532485636b220efe73e3878c54e6",
+      "hermes_release": "v1.1.2",
+      "source_commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+      "evidence_date": "2026-12-31",
+      "purpose": "Immutable design-derived terminal rows for approved omissions, bounded unknown safe codes, and explicit null rejection.",
+      "fixture_kind": "terminal-design-matrix",
+      "evidence_kind": "design-derived",
+      "decision_refs": [
+        "D-01",
+        "D-02",
+        "D-03",
+        "D-04",
+        "D-05",
+        "D-06"
+      ],
+      "source_refs": [
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 75,
+          "line_end": 93,
+          "anchor_sha256": "9eb9d2d2981fb98ccffb3a84849644d8de101cde5a12502642dc711faee82dfc",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L75-L93"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 150,
+          "line_end": 155,
+          "anchor_sha256": "6fafe96b32e9615f62640b842b685703a5b5835901d24e2fc5ff72354321a762",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L150-L155"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 1177,
+          "line_end": 1273,
+          "anchor_sha256": "91b6d58aa1e32ff698016058e919d6c06c2cdad5a614d26c301abefa7d680603",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L1177-L1273"
+        }
+      ],
+      "reproduction": {
+        "mode": "approved-design-derivation",
+        "procedure": [
+          "Inspect the canonical tagged terminal envelope at the exact peeled commit.",
+          "Apply D-01 through D-06 to enumerate approved omission and bounded unknown-code rows, plus explicit null rejection rows.",
+          "Record expected public events or HermesProtocolError without adding raw upstream error data.",
+          "Serialize with two-space JSON indentation and one trailing newline, then record the SHA-256."
+        ],
+        "configuration": {
+          "canonical_envelope": "root-hermes",
+          "approved_decisions": [
+            "D-01",
+            "D-02",
+            "D-03",
+            "D-04",
+            "D-05",
+            "D-06"
+          ],
+          "live_server_invoked": false
+        }
+      },
+      "semantic_assertions": [
+        "every row cites its applicable D-01 through D-06 decision",
+        "approved stop and length omissions map to exact public terminal events",
+        "error with a lifecycle root requires an exact partial boolean",
+        "a bounded unknown safe code maps to UNKNOWN without exposing the raw code",
+        "explicit null lifecycle metadata rejects as HermesProtocolError",
+        "D-05 maps cancelled to its own outcome without a failure reason",
+        "D-06 accepts an error without the failed flag, without a lifecycle root, or with completed and failed both true"
+      ]
+    },
+    {
+      "path": "chat_completions/terminal_unfinished_error.sse",
+      "sha256": "de1fa0cc2c181ea402307a8d5bcd95f6fded1bc8e0900c0f62daee3588d4f962",
+      "hermes_release": "v1.1.2",
+      "source_commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+      "evidence_date": "2026-12-31",
+      "purpose": "Unfinished turn that reports an error without the failed flag.",
+      "fixture_kind": "chat-completions-sse",
+      "evidence_kind": "tag-source-derived",
+      "source_refs": [
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 75,
+          "line_end": 93,
+          "anchor_sha256": "9eb9d2d2981fb98ccffb3a84849644d8de101cde5a12502642dc711faee82dfc",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L75-L93"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 150,
+          "line_end": 155,
+          "anchor_sha256": "6fafe96b32e9615f62640b842b685703a5b5835901d24e2fc5ff72354321a762",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L150-L155"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 1177,
+          "line_end": 1273,
+          "anchor_sha256": "91b6d58aa1e32ff698016058e919d6c06c2cdad5a614d26c301abefa7d680603",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L1177-L1273"
+        }
+      ],
+      "reproduction": {
+        "mode": "detached-tag-source-derivation",
+        "procedure": [
+          "Verify that annotated tag v1.1.2 peels to the recorded commit and inspect the referenced serializer branches.",
+          "Apply the serializer shape to deterministic values, followed by DONE.",
+          "Hash the complete immutable LF-delimited byte sequence."
+        ],
+        "configuration": {
+          "live_server_invoked": false
+        }
+      },
+      "semantic_assertions": [
+        "finish_reason is error",
+        "completed, partial, and failed are all false",
+        "raw root and hermes error values are ignored canaries rather than public facts"
+      ]
+    },
+    {
+      "path": "chat_completions/terminal_crash.sse",
+      "sha256": "c4a5c0224eec3f7aabf18ce3ba437ba3411af609a0a6d44b29dcaf40255ec6c9",
+      "hermes_release": "v1.1.2",
+      "source_commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+      "evidence_date": "2026-12-31",
+      "purpose": "Mid-stream crash frame that carries no usage, error, or hermes lifecycle block.",
+      "fixture_kind": "chat-completions-sse",
+      "evidence_kind": "tag-source-derived",
+      "source_refs": [
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 1177,
+          "line_end": 1273,
+          "anchor_sha256": "91b6d58aa1e32ff698016058e919d6c06c2cdad5a614d26c301abefa7d680603",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L1177-L1273"
+        }
+      ],
+      "reproduction": {
+        "mode": "detached-tag-source-derivation",
+        "procedure": [
+          "Verify that annotated tag v1.1.2 peels to the recorded commit and inspect the referenced serializer branches.",
+          "Apply the serializer shape to deterministic values, followed by DONE.",
+          "Hash the complete immutable LF-delimited byte sequence."
+        ],
+        "configuration": {
+          "live_server_invoked": false
+        }
+      },
+      "semantic_assertions": [
+        "finish_reason is error",
+        "the hermes lifecycle block is absent",
+        "DONE follows the crash frame"
+      ]
+    },
+    {
+      "path": "chat_completions/terminal_cancelled.sse",
+      "sha256": "de610e81748923fbd189576eae292897a33aec5cc4dbdcf1accb0fba2cbdd535",
+      "hermes_release": "v1.1.2",
+      "source_commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+      "evidence_date": "2026-12-31",
+      "purpose": "Interrupted turn that ends with the cancelled finish reason.",
+      "fixture_kind": "chat-completions-sse",
+      "evidence_kind": "tag-source-derived",
+      "source_refs": [
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 75,
+          "line_end": 93,
+          "anchor_sha256": "9eb9d2d2981fb98ccffb3a84849644d8de101cde5a12502642dc711faee82dfc",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L75-L93"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 150,
+          "line_end": 155,
+          "anchor_sha256": "6fafe96b32e9615f62640b842b685703a5b5835901d24e2fc5ff72354321a762",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L150-L155"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 1177,
+          "line_end": 1273,
+          "anchor_sha256": "91b6d58aa1e32ff698016058e919d6c06c2cdad5a614d26c301abefa7d680603",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L1177-L1273"
+        }
+      ],
+      "reproduction": {
+        "mode": "detached-tag-source-derivation",
+        "procedure": [
+          "Verify that annotated tag v1.1.2 peels to the recorded commit and inspect the referenced serializer branches.",
+          "Apply the serializer shape to deterministic values, followed by DONE.",
+          "Hash the complete immutable LF-delimited byte sequence."
+        ],
+        "configuration": {
+          "live_server_invoked": false
+        }
+      },
+      "semantic_assertions": [
+        "finish_reason is cancelled",
+        "completed and failed are false",
+        "the server labels the row agent_error although nothing failed"
+      ]
+    },
+    {
+      "path": "chat_completions/terminal_iteration_budget.sse",
+      "sha256": "b3a82ec723db8c778bfa174768482114ff12c92dd88d86b6d8a47aebd2c24cf0",
+      "hermes_release": "v1.1.2",
+      "source_commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+      "evidence_date": "2026-12-31",
+      "purpose": "Turn capped by its iteration budget that still delivers a wrap-up answer.",
+      "fixture_kind": "chat-completions-sse",
+      "evidence_kind": "tag-source-derived",
+      "source_refs": [
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 75,
+          "line_end": 93,
+          "anchor_sha256": "9eb9d2d2981fb98ccffb3a84849644d8de101cde5a12502642dc711faee82dfc",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L75-L93"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 150,
+          "line_end": 155,
+          "anchor_sha256": "6fafe96b32e9615f62640b842b685703a5b5835901d24e2fc5ff72354321a762",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L150-L155"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 1177,
+          "line_end": 1273,
+          "anchor_sha256": "91b6d58aa1e32ff698016058e919d6c06c2cdad5a614d26c301abefa7d680603",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L1177-L1273"
+        }
+      ],
+      "reproduction": {
+        "mode": "detached-tag-source-derivation",
+        "procedure": [
+          "Verify that annotated tag v1.1.2 peels to the recorded commit and inspect the referenced serializer branches.",
+          "Apply the serializer shape to deterministic values, followed by DONE.",
+          "Hash the complete immutable LF-delimited byte sequence."
+        ],
+        "configuration": {
+          "live_server_invoked": false
+        }
+      },
+      "semantic_assertions": [
+        "finish_reason is length",
+        "error_code is iteration_budget_exhausted",
+        "assistant content precedes the terminal and remains usable"
+      ]
+    },
+    {
+      "path": "chat_completions/interim_events.sse",
+      "sha256": "bf97c9f046c4e0ce23e783d41db3a874ec8bd8ae1da84f6667c4fd74011c8c43",
+      "hermes_release": "v1.1.2",
+      "source_commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+      "evidence_date": "2026-12-31",
+      "purpose": "Status, reasoning, and approval records interleaved with an ordinary answer.",
+      "fixture_kind": "chat-completions-sse",
+      "evidence_kind": "tag-source-derived",
+      "source_refs": [
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 843,
+          "line_end": 855,
+          "anchor_sha256": "495d16d9a4ea423d63ca32e7faf510bfdbc84dd296270c6548d3a70cff66112b",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L843-L855"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 803,
+          "line_end": 817,
+          "anchor_sha256": "604e1f2dc183ff39ba720df2cb2cff513103118470c5bab771cb60bb829d69e6",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L803-L817"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server.py",
+          "line_start": 90,
+          "line_end": 102,
+          "anchor_sha256": "b24c69caa2c1d1b6dceb0b9145afe861dec34ad9c9400f85b10e5dbf60bfd5b2",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server.py#L90-L102"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "gateway/platforms/api_server_openai_routes.py",
+          "line_start": 1177,
+          "line_end": 1273,
+          "anchor_sha256": "91b6d58aa1e32ff698016058e919d6c06c2cdad5a614d26c301abefa7d680603",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L1177-L1273"
+        }
+      ],
+      "reproduction": {
+        "mode": "detached-tag-source-derivation",
+        "procedure": [
+          "Verify that annotated tag v1.1.2 peels to the recorded commit and inspect the referenced serializer branches.",
+          "Apply the serializer shape to deterministic values, followed by DONE.",
+          "Hash the complete immutable LF-delimited byte sequence."
+        ],
+        "configuration": {
+          "live_server_invoked": false
+        }
+      },
+      "semantic_assertions": [
+        "hermes.status is a named event outside the client contract",
+        "reasoning_content is an additive delta member",
+        "approval.request carries the completion identifier as run_id",
+        "prompt, command, and status text are ignored canaries rather than public facts"
+      ]
+    }
+  ]
+}
