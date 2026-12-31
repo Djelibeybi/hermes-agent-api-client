@@ -2,6 +2,24 @@
 
 <!-- version list -->
 
+## v0.4.0 (2026-12-31)
+
+### Documentation
+
+- **stream**: Note that the DONE marker is reserved
+  ([`016a298`](https://github.com/Djelibeybi/hermes-agent-api-client/commit/016a29892e7b183707d456dbd6ad39115fc52b91))
+
+### Features
+
+- **stream**: Support the Hermes v1.1.2 chat stream
+  ([`3b90307`](https://github.com/Djelibeybi/hermes-agent-api-client/commit/3b90307f5837c7497e8a206cba608cf07b01f7df))
+
+### Refactoring
+
+- **03**: Verify session header safety with characterisation tests
+  ([`c78cba6`](https://github.com/Djelibeybi/hermes-agent-api-client/commit/c78cba6f579f2e579215dc0d03cdfb9d0f6cd7f7))
+
+
 ## v0.3.3 (2026-10-20)
 
 ### Bug Fixes
