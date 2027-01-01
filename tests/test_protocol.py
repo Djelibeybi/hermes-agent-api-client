@@ -30,6 +30,7 @@ from hermes_agent_api_client import (
     TerminalEvent,
     TerminalOutcome,
     ToolProgressEvent,
+    UnreadableApprovalEvent,
     UsageEvent,
 )
 from hermes_agent_api_client.models import FailureCategory
@@ -49,7 +50,7 @@ from tests.helpers.hermes import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
-_EVENT_RECORD_COUNT = 9
+_EVENT_RECORD_COUNT = 10
 _MODEL_MAX_LENGTH = 255
 _LIFECYCLE_TEXT_MAX_LENGTH = 256
 _HOSTILE_ACCESS_CANARY = "hostile-mapping-access-canary"
@@ -721,12 +722,13 @@ def test_validation_is_deterministic_under_replay_and_concurrency() -> None:
 
 
 def test_stream_vocabulary_is_closed_immutable_and_text_safe() -> None:
-    """Nine isolated records use six closed event variants safely."""
+    """Ten isolated records use seven closed event variants safely."""
     event_types = set(get_args(HermesEvent.__value__))
     assert event_types == {
         AssistantDeltaEvent,
         ToolProgressEvent,
         ApprovalRequestEvent,
+        UnreadableApprovalEvent,
         UsageEvent,
         KeepaliveEvent,
         TerminalEvent,
@@ -744,6 +746,7 @@ def test_stream_vocabulary_is_closed_immutable_and_text_safe() -> None:
             description="Unlock the front door",
             choices=(hermes_api.ApprovalChoice.ONCE,),
         ),
+        UnreadableApprovalEvent(reason=hermes_api.UnreadableApprovalReason.MALFORMED),
         UsageEvent(input_tokens=2, output_tokens=3, total_tokens=5),
         KeepaliveEvent(),
         TerminalEvent(outcome=TerminalOutcome.SUCCESS),
@@ -760,7 +763,10 @@ def test_stream_vocabulary_is_closed_immutable_and_text_safe() -> None:
 
 
 def test_conversation_event_enums_are_closed_and_stable() -> None:
-    """The public tool and terminal metadata enums expose only approved values."""
+    """The public event enums expose only approved values."""
+    assert {
+        reason.name: reason.value for reason in hermes_api.UnreadableApprovalReason
+    } == {"TOO_LARGE": "too_large", "MALFORMED": "malformed"}
     assert tuple(hermes_api.ToolProgressStatus) == (
         hermes_api.ToolProgressStatus.RUNNING,
         hermes_api.ToolProgressStatus.COMPLETED,

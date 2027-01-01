@@ -88,7 +88,8 @@ async def discover_hermes(base_url: str, bearer_key: str) -> str:
 ```
 
 A turn that needs permission to use a tool pauses until it is answered. Read the
-`ApprovalRequestEvent`, ask the user, then answer it while the stream stays open:
+`ApprovalRequestEvent`, show all of it to the user, then answer it while the stream
+stays open. Deny an `UnreadableApprovalEvent` that has all three identifiers:
 
 ```python
 from collections.abc import Awaitable, Callable
@@ -97,21 +98,34 @@ from hermes_agent_api_client import (
     ApprovalChoice,
     ApprovalRequestEvent,
     HermesAgentApiClient,
+    UnreadableApprovalEvent,
 )
 
 
 async def converse(
     client: HermesAgentApiClient,
     request: dict[str, object],
-    ask_user: Callable[[str], Awaitable[bool]],
+    ask_user: Callable[[ApprovalRequestEvent], Awaitable[bool]],
 ) -> None:
     async for event in client.stream_chat_events(request):
         if isinstance(event, ApprovalRequestEvent):
             offered = ApprovalChoice.ONCE in event.choices
-            allowed = offered and await ask_user(event.description)
+            allowed = offered and await ask_user(event)
             await client.respond_to_approval(
                 event.run_id,
                 ApprovalChoice.ONCE if allowed else ApprovalChoice.DENY,
+                request_id=event.request_id,
+                execution_generation=event.execution_generation,
+            )
+        elif (
+            isinstance(event, UnreadableApprovalEvent)
+            and event.run_id is not None
+            and event.request_id is not None
+            and event.execution_generation is not None
+        ):
+            await client.respond_to_approval(
+                event.run_id,
+                ApprovalChoice.DENY,
                 request_id=event.request_id,
                 execution_generation=event.execution_generation,
             )
@@ -173,8 +187,8 @@ a response limit of 256 KiB. A server without the endpoint raises
 ### Stream events
 
 The stream yields immutable `AssistantDeltaEvent`, `ToolProgressEvent`,
-`ApprovalRequestEvent`, `UsageEvent`, `KeepaliveEvent`, and `TerminalEvent`
-values. Terminal outcomes are `success`, `length`, `cancelled`, or
+`ApprovalRequestEvent`, `UnreadableApprovalEvent`, `UsageEvent`, `KeepaliveEvent`,
+and `TerminalEvent` values. Terminal outcomes are `success`, `length`, `cancelled`, or
 `upstream_error`. Tool progress exposes only a bounded `tool_call_id`,
 `tool_name`, and the closed `running`/`completed` status. Terminal events expose
 only `outcome`, `partial`, and the optional closed failure reasons
@@ -190,23 +204,62 @@ turn, and it carries no failure reason.
 ### Tool approvals
 
 An `ApprovalRequestEvent` means that the turn is blocked until someone answers a
-pending tool approval. It exposes only these fields:
+pending tool approval. It carries everything that Hermes sends for a person to read:
 
 - `run_id` and `request_id`: 1 through 256 visible ASCII characters that are safe
   as one URL path segment. Path shapes, `.`, `?`, `#`, and `%` are rejected.
   `request_id` is `None` only when Hermes omits it.
 - `execution_generation`: a non-negative integer, or `None` only when Hermes omits
   it.
-- `description`: the text that Hermes has already redacted. It can contain newlines
-  and tabs but no other control characters. It has no length limit of its own, only
-  the stream's limit of 65,536 characters for each event, and it is never shortened.
-  A caller that cannot present the whole text should deny the approval.
 - `choices`: the offered `ApprovalChoice` values, `ONCE` and `DENY`. Hermes also
   offers `session` and `always`, which this package omits deliberately.
+- `description` and `command`: what is being approved. `command` is `""` when Hermes
+  omits it.
+- `kind`: the type of request, such as `access` or `schedule`. It is `command` when
+  Hermes omits it.
+- `why`: the policy that asked, or `None`.
+- `effect`: an `ApprovalEffect` with the `action`, `recipients`, `account`,
+  `reversible`, and `unreadable` parts of a connector call, or `None`.
+- `file_diff`: an `ApprovalFileDiff` with a `path` and `diff`, or `None`. `partial` is
+  true when Hermes left out the middle of a long diff.
+- `jobs`: one `ApprovalJob` with an `index`, `name`, and `summary` for each job of a
+  batched schedule request.
+- `runs_on`: the machine or backend that runs the command, or `None`.
+- `boundary`: an `ApprovalBoundary` with the `host`, `availability`, `mounts`, and
+  `network` of that machine, or `None`.
+- `edit_json`: the proposed edit as indented JSON text, or `None`.
+- `timeout_s`: how long Hermes waits for an answer, in seconds. It is `None` when it is
+  omitted, not finite, or not above 0.
+- `unrecognised_fields`: the sorted names of any other fields, with a dotted name for
+  a nested one, such as `boundary.gpu`. Control characters in a name are replaced, a
+  name is cut at 128 characters, and 50 names are kept. A last entry of `...` means
+  that there were more. Tell the user that the request holds more than is shown.
 
-The command, effect, file changes, and every other member are never exposed. The
-`repr` and `str` of an event omit both identifiers and the description. A malformed
-approval ends the stream with `HermesProtocolError`.
+`kind`, `runs_on`, and the `boundary` values are plain strings, because Hermes can add
+new ones. Bookkeeping fields such as `timestamp` and `session_id` are ignored.
+
+All text arrives complete and exactly as Hermes sent it, after the redaction that
+Hermes does itself. It can hold control, invisible, and text-direction characters, so
+make those visible before you show it.
+
+Hermes v1.1.2 refuses `ONCE` for a request that lists `jobs`: it requires the accepted
+jobs to be named, and its approval endpoint does not accept them. Such a request can
+only be denied through this API.
+
+An `UnreadableApprovalEvent` takes the place of a request that cannot be read. Its
+`reason` is `UnreadableApprovalReason.MALFORMED`, or `TOO_LARGE` for an event of more
+than 1,048,576 bytes, line endings included. `run_id`, `request_id`, and
+`execution_generation` are set when they could be read safely, and are otherwise
+`None`, as they always are for `TOO_LARGE`. Hermes v1.1.2 needs all three to accept a
+denial. Without them, tell the user, then close the stream or keep reading until Hermes
+stops waiting for an answer. The stream stays usable. The larger limit
+applies only when the event name comes before the data. Every other event keeps the
+limits of 65,536 characters of data and 262,144 bytes in one line, and raises
+`HermesProtocolError` beyond them.
+
+The `repr` and `str` of both events and of every nested model omit the identifiers and
+all text. So does the text of a validation error from building or changing one, but
+pydantic's structured `errors()` and `json()` still hold the rejected input.
 
 `respond_to_approval()` answers one approval. Hermes v1.1.2 requires both
 `request_id` and `execution_generation`, so pass them from the event. Invalid

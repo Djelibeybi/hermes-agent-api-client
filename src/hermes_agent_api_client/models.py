@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import math
 import unicodedata
 from enum import StrEnum
-from typing import Annotated, ClassVar
+from typing import Annotated, ClassVar, cast
 
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
+    ValidationError,
     field_validator,
 )
 
@@ -65,10 +68,16 @@ class ApprovalChoice(StrEnum):
     DENY = "deny"
 
 
+class UnreadableApprovalReason(StrEnum):
+    """Why an approval request could not be read."""
+
+    TOO_LARGE = "too_large"
+    MALFORMED = "malformed"
+
+
 _LIFECYCLE_TEXT_MAX = 256
 _WINDOWS_DRIVE_PREFIX_LENGTH = 2
 _URL_DELIMITERS = frozenset("?#%")
-_DESCRIPTION_CONTROLS = frozenset("\n\t")
 
 
 def _require_lifecycle_text(value: object) -> str:
@@ -102,16 +111,6 @@ def _require_path_segment(value: object) -> str:
     if text == "." or _has_path_shape(text) or not _URL_DELIMITERS.isdisjoint(text):
         raise ValueError
     return text
-
-
-def _require_description(value: str) -> str:
-    """Refuse control characters other than newline and tab, without altering text."""
-    if any(
-        unicodedata.category(char) == "Cc" and char not in _DESCRIPTION_CONTROLS
-        for char in value
-    ):
-        raise ValueError
-    return value
 
 
 _HERMES_MODEL_MAX_LENGTH = 255
@@ -194,33 +193,142 @@ class ToolProgressEvent(_FrozenModel):
         return _require_lifecycle_text(value)
 
 
-class ApprovalRequestEvent(_FrozenModel):
+class _ApprovalModel(_FrozenModel):
+    """Approval data whose text forms never repeat what the server sent.
+
+    Every text field is declared with ``repr=False``, and the text of a validation
+    error leaves out the rejected input.
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(hide_input_in_errors=True)
+
+    def __setattr__(self, name: str, value: object) -> None:
+        """Refuse a change. Pydantic's own refusal would repeat the new value."""
+        del value
+        raise ValidationError.from_exception_data(
+            type(self).__name__,
+            [{"type": "frozen_instance", "loc": (name,), "input": None}],
+            hide_input=True,
+        )
+
+
+class ApprovalEffect(_ApprovalModel):
+    """What a connector call would do, to whom, and as whom.
+
+    ``unreadable`` names the parts that Hermes could not read. ``account`` and
+    ``reversible`` are None when Hermes does not know them.
+    """
+
+    action: str = Field(repr=False)
+    recipients: tuple[str, ...] = Field(repr=False)
+    account: str | None = Field(default=None, repr=False)
+    reversible: bool | None = None
+    unreadable: tuple[str, ...] = Field(repr=False)
+
+
+class ApprovalFileDiff(_ApprovalModel):
+    """A file change that waits for approval.
+
+    ``partial`` means that Hermes left out the middle of a long diff.
+    """
+
+    path: str = Field(repr=False)
+    diff: str = Field(repr=False)
+    partial: bool = False
+
+
+class ApprovalJob(_ApprovalModel):
+    """One job of a batched schedule request, numbered from 1."""
+
+    index: int
+    name: str = Field(default="", repr=False)
+    summary: str = Field(default="", repr=False)
+
+
+class ApprovalBoundaryMounts(_ApprovalModel):
+    """Which files a command can reach.
+
+    Hermes lists ``paths`` only when ``scope`` is ``listed``. An empty tuple under
+    any other scope does not mean that the command can reach no files.
+    """
+
+    scope: str = Field(repr=False)
+    source: str = Field(repr=False)
+    paths: tuple[str, ...] = Field(default=(), repr=False)
+    host_access: bool | None = None
+
+
+class ApprovalBoundaryNetwork(_ApprovalModel):
+    """Which network a command can reach, and how Hermes knows."""
+
+    policy: str = Field(repr=False)
+    source: str = Field(repr=False)
+
+
+class ApprovalBoundary(_ApprovalModel):
+    """Where a command runs and what it can reach from there."""
+
+    host: str = Field(repr=False)
+    availability: str = Field(repr=False)
+    mounts: ApprovalBoundaryMounts
+    network: ApprovalBoundaryNetwork
+
+
+type _PathSegment = Annotated[str, BeforeValidator(_require_path_segment)]
+type _ExecutionGeneration = Annotated[int, Field(ge=0)]
+
+
+def _usable_timeout(value: object) -> object:
+    """Read a limit that never ends or has already ended as no limit."""
+    if type(value) not in {int, float}:
+        return value
+    try:
+        seconds = float(cast("float", value))
+    except OverflowError:
+        return None
+    return seconds if math.isfinite(seconds) and seconds > 0 else None
+
+
+class ApprovalRequestEvent(_ApprovalModel):
     """A turn that is blocked until a pending tool approval is resolved.
 
     The identifiers address one exact pending approval, and are None only when
-    the server omitted them. The description is the server's redacted text: it
-    is never shortened, and only the stream's event limit bounds it. The command
-    and all other details stay on the server. Text forms omit the identifiers
-    and the description.
+    the server omitted them. All text is what the server sent, complete and
+    unaltered, and can contain control, invisible, and text-direction characters.
+    ``unrecognised_fields`` names whatever else the server sent, so that a
+    consumer can say that the request holds more than it shows. Text forms omit
+    the identifiers and all text.
     """
 
-    run_id: str = Field(repr=False)
-    request_id: str | None = Field(default=None, repr=False)
-    execution_generation: Annotated[int, Field(ge=0)] | None = None
-    description: Annotated[str, AfterValidator(_require_description)] = Field(
-        repr=False
-    )
+    run_id: _PathSegment = Field(repr=False)
+    request_id: _PathSegment | None = Field(default=None, repr=False)
+    execution_generation: _ExecutionGeneration | None = Field(default=None, repr=False)
+    description: str = Field(repr=False)
     choices: tuple[ApprovalChoice, ...]
+    kind: str = Field(default="command", repr=False)
+    command: str = Field(default="", repr=False)
+    why: str | None = Field(default=None, repr=False)
+    effect: ApprovalEffect | None = None
+    file_diff: ApprovalFileDiff | None = None
+    jobs: tuple[ApprovalJob, ...] = ()
+    runs_on: str | None = Field(default=None, repr=False)
+    boundary: ApprovalBoundary | None = None
+    edit_json: str | None = Field(default=None, repr=False)
+    timeout_s: Annotated[float | None, BeforeValidator(_usable_timeout)] = None
+    unrecognised_fields: tuple[str, ...] = Field(default=(), repr=False)
 
-    @field_validator("run_id", mode="before")
-    @classmethod
-    def _require_safe_run_id(cls, value: object) -> str:
-        return _require_path_segment(value)
 
-    @field_validator("request_id", mode="before")
-    @classmethod
-    def _require_safe_request_id(cls, value: object) -> str | None:
-        return None if value is None else _require_path_segment(value)
+class UnreadableApprovalEvent(_ApprovalModel):
+    """A turn that is blocked by an approval request this client cannot read.
+
+    Each identifier is set only when it could be read safely. A caller that has
+    them can deny the request and read the rest of the turn.
+    """
+
+    reason: UnreadableApprovalReason
+    run_id: _PathSegment | None = Field(default=None, repr=False)
+    request_id: _PathSegment | None = Field(default=None, repr=False)
+    execution_generation: _ExecutionGeneration | None = Field(default=None, repr=False)
 
 
 class UsageEvent(_FrozenModel):
@@ -249,6 +357,7 @@ type HermesEvent = (
     AssistantDeltaEvent
     | ToolProgressEvent
     | ApprovalRequestEvent
+    | UnreadableApprovalEvent
     | UsageEvent
     | KeepaliveEvent
     | TerminalEvent

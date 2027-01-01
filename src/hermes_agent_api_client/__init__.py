@@ -4,7 +4,13 @@ from importlib.metadata import version
 
 from .client import HermesAgentApiClient
 from .models import (
+    ApprovalBoundary,
+    ApprovalBoundaryMounts,
+    ApprovalBoundaryNetwork,
     ApprovalChoice,
+    ApprovalEffect,
+    ApprovalFileDiff,
+    ApprovalJob,
     ApprovalRequestEvent,
     AssistantDeltaEvent,
     HermesCapabilities,
@@ -17,6 +23,8 @@ from .models import (
     TerminalOutcome,
     ToolProgressEvent,
     ToolProgressStatus,
+    UnreadableApprovalEvent,
+    UnreadableApprovalReason,
     UsageEvent,
 )
 from .protocol import (
@@ -32,7 +40,13 @@ from .protocol import (
 __version__ = version("hermes-agent-api-client")
 
 __all__ = [
+    "ApprovalBoundary",
+    "ApprovalBoundaryMounts",
+    "ApprovalBoundaryNetwork",
     "ApprovalChoice",
+    "ApprovalEffect",
+    "ApprovalFileDiff",
+    "ApprovalJob",
     "ApprovalRequestEvent",
     "AssistantDeltaEvent",
     "HermesAgentApiClient",
@@ -53,6 +67,8 @@ __all__ = [
     "TerminalOutcome",
     "ToolProgressEvent",
     "ToolProgressStatus",
+    "UnreadableApprovalEvent",
+    "UnreadableApprovalReason",
     "UsageEvent",
     "__version__",
 ]

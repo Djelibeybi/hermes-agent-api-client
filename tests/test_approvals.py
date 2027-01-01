@@ -12,21 +12,28 @@ import pytest
 from pydantic import ValidationError
 
 from hermes_agent_api_client import (
+    ApprovalBoundary,
+    ApprovalBoundaryMounts,
+    ApprovalBoundaryNetwork,
     ApprovalChoice,
+    ApprovalEffect,
+    ApprovalFileDiff,
+    ApprovalJob,
     ApprovalRequestEvent,
     AssistantDeltaEvent,
     HermesAgentApiClient,
     HermesAuthenticationError,
     HermesContractError,
     HermesHttpStatusError,
-    HermesProtocolError,
     HermesTransportError,
     KeepaliveEvent,
     TerminalEvent,
     TerminalOutcome,
+    UnreadableApprovalEvent,
+    UnreadableApprovalReason,
     UsageEvent,
 )
-from hermes_agent_api_client.sse import MAX_EVENT_DATA_CHARS, async_decode_hermes_sse
+from hermes_agent_api_client.sse import async_decode_hermes_sse
 from tests.helpers.hermes import (
     load_golden_bytes,
     partition_bytes,
@@ -127,7 +134,7 @@ def test_choices_offer_only_one_use_answers() -> None:
 async def test_source_derived_approval_decodes_to_its_approved_facts(
     bytewise: object,
 ) -> None:
-    """The complete v1.1.2 frame yields exactly five public facts."""
+    """The complete v1.1.2 frame yields every display field and nothing else."""
     payload = load_golden_bytes("chat_completions/approval_request.sse")
 
     events = await _decode(partition_bytes(payload) if bytewise else (payload,))
@@ -141,21 +148,44 @@ async def test_source_derived_approval_decodes_to_its_approved_facts(
                 "Home Assistant: unlock the front door\n\tentity: lock.front_door"
             ),
             choices=(ApprovalChoice.ONCE, ApprovalChoice.DENY),
+            kind="raw-kind-canary",
+            command="raw-command-canary",
+            why="raw-why-canary",
+            effect=ApprovalEffect(
+                action="raw-action-canary",
+                recipients=("raw-recipient-canary",),
+                account="raw-account-canary",
+                reversible=False,
+                unreadable=(),
+            ),
+            file_diff=ApprovalFileDiff(path="raw-path-canary", diff="raw-diff-canary"),
+            jobs=(
+                ApprovalJob(
+                    index=1, name="raw-job-canary", summary="raw-summary-canary"
+                ),
+            ),
+            runs_on="raw-machine-canary",
+            boundary=ApprovalBoundary(
+                host="tool_host",
+                availability="configured",
+                mounts=ApprovalBoundaryMounts(
+                    scope="listed",
+                    source="configured",
+                    paths=("raw-mount-canary",),
+                    host_access=True,
+                ),
+                network=ApprovalBoundaryNetwork(policy="on", source="configured"),
+            ),
+            timeout_s=300.0,
         ),
         KeepaliveEvent(),
         AssistantDeltaEvent(text="Unlocked."),
         UsageEvent(input_tokens=8, output_tokens=2, total_tokens=10),
         TerminalEvent(outcome=TerminalOutcome.SUCCESS),
     )
-    assert set(ApprovalRequestEvent.model_fields) == {
-        "run_id",
-        "request_id",
-        "execution_generation",
-        "description",
-        "choices",
-    }
-    assert b"canary" in payload
-    assert "canary" not in repr([vars(event) for event in events])
+    assert b"raw-session-canary" in payload
+    assert "raw-session-canary" not in repr([vars(event) for event in events])
+    assert "canary" not in repr(events)
 
 
 async def test_omitted_identifiers_are_none() -> None:
@@ -184,7 +214,12 @@ async def test_text_forms_hide_identifiers_and_description() -> None:
         "one\ntwo\tthree",
         "\N{LOCK} d\N{LATIN SMALL LETTER E WITH ACUTE}verrouiller",
         "x" * 1025,
-        "x" * 60_000,
+        "x" * 100_000,
+        "a\rb",
+        "nul\0",
+        "\x1b[31m",
+        "\x7f",
+        "\x85",
     ],
 )
 async def test_descriptions_are_preserved_exactly(description: str) -> None:
@@ -192,16 +227,6 @@ async def test_descriptions_are_preserved_exactly(description: str) -> None:
     event = await _decode_approval(_frame(description=description))
 
     assert event.description == description
-
-
-async def test_only_the_event_limit_bounds_a_description() -> None:
-    """A frame one character over the existing event limit still fails."""
-    base = len(json.dumps(_frame(description="")))
-    fitting = "x" * (MAX_EVENT_DATA_CHARS - base)
-
-    assert (await _decode_approval(_frame(description=fitting))).description == fitting
-    with pytest.raises(HermesProtocolError):
-        await _decode_approval(_frame(description=fitting + "x"))
 
 
 @pytest.mark.parametrize(
@@ -241,41 +266,28 @@ def _without(name: str) -> dict[str, object]:
             _frame(execution_generation=value)
             for value in (-1, True, False, 1.0, "3", None)
         ),
-        *(
-            _frame(description=value)
-            for value in (None, 7, ["x"], "a\rb", "nul\0", "\x1b[31m", "\x7f", "\x85")
-        ),
+        *(_frame(description=value) for value in (None, 7, ["x"])),
         *(_frame(choices=value) for value in (None, "once", {"once": True})),
     ],
 )
-async def test_malformed_approvals_fail(document: object) -> None:
-    """A frame that breaks any rule ends the stream instead of being altered."""
-    with pytest.raises(HermesProtocolError) as caught:
-        await _decode((_record(document), _FINISH))
+async def test_malformed_approvals_are_unreadable(document: object) -> None:
+    """A frame that breaks any rule is reported instead of being altered."""
+    event, terminal = await _decode((_record(document), _FINISH))
 
-    assert caught.value.__cause__ is None
-    assert caught.value.__context__ is None
-    assert "canary" not in _traceback_text(caught.value)
+    assert isinstance(event, UnreadableApprovalEvent)
+    assert event.reason is UnreadableApprovalReason.MALFORMED
+    assert terminal == TerminalEvent(outcome=TerminalOutcome.SUCCESS)
 
 
 @pytest.mark.parametrize("name", sorted(_frame()))
-async def test_duplicate_approved_members_fail(name: str) -> None:
+async def test_duplicate_approved_members_are_unreadable(name: str) -> None:
     """An ambiguous approval is refused even when both values agree."""
     members = [(key, json.dumps(value)) for key, value in _frame().items()]
     members.append((name, json.dumps(_frame()[name])))
     record = raw_json_object_sse_record(tuple(members), event="approval.request")
 
-    with pytest.raises(HermesProtocolError):
-        await _decode((record, _FINISH))
-
-
-async def test_duplicate_additive_members_are_ignored() -> None:
-    """Repeated names outside the contract do not affect the approval."""
-    members = [(key, json.dumps(value)) for key, value in _frame().items()]
-    members += [("command", '"a"'), ("command", '"b"')]
-    record = raw_json_object_sse_record(tuple(members), event="approval.request")
-
-    assert len(await _decode((record, _FINISH))) == len(("approval", "terminal"))
+    event, _terminal = await _decode((record, _FINISH))
+    assert isinstance(event, UnreadableApprovalEvent)
 
 
 def test_event_construction_follows_the_wire_rules() -> None:
@@ -290,7 +302,7 @@ def test_event_construction_follows_the_wire_rules() -> None:
         {"request_id": "a?x=1"},
         {"execution_generation": True},
         {"execution_generation": -1},
-        {"description": "a\rb"},
+        {"description": None},
         {"choices": ("once",)},
         {"choices": [ApprovalChoice.ONCE]},
     ):

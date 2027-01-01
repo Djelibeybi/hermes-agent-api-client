@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import codecs
 import json
+import re
 from typing import TYPE_CHECKING, Never, Protocol, cast, runtime_checkable
 
 from .models import (
@@ -16,6 +17,8 @@ from .models import (
     TerminalOutcome,
     ToolProgressEvent,
     ToolProgressStatus,
+    UnreadableApprovalEvent,
+    UnreadableApprovalReason,
     UsageEvent,
 )
 from .protocol import (
@@ -30,6 +33,7 @@ from .protocol import (
     _project_chat_chunk_object,  # pyright: ignore[reportPrivateUsage]
     _project_tool_progress_object,  # pyright: ignore[reportPrivateUsage]
     _TerminalMetadata,  # pyright: ignore[reportPrivateUsage]
+    _unreadable_approval,  # pyright: ignore[reportPrivateUsage]
 )
 
 if TYPE_CHECKING:
@@ -40,12 +44,15 @@ if TYPE_CHECKING:
 MAX_PENDING_BYTES = 262_144
 # Joined application data is limited to 64 KiB of decoded Unicode characters.
 MAX_EVENT_DATA_CHARS = 65_536
-_CR = 0x0D
-_LF = 0x0A
+# One whole approval request, with its field names and line endings, may use 1 MiB.
+MAX_APPROVAL_EVENT_BYTES = 1_048_576
+_APPROVAL_EVENT_NAME = "approval.request"
+# One CR or LF, or the longest run of bytes that holds neither.
+_LINE_PARTS = re.compile(rb"[\r\n]|[^\r\n]+")
 _TERMINAL_MAPPING_FAILURE = object()
 # Records under any other event name are additive and never decoded.
 _KNOWN_EVENT_NAMES = frozenset(
-    (None, "", "message", "hermes.tool.progress", "approval.request")
+    (None, "", "message", "hermes.tool.progress", _APPROVAL_EVENT_NAME)
 )
 
 
@@ -199,17 +206,11 @@ def _map_terminal_event(  # noqa: C901, PLR0911 - closed total matrix exits per 
     )
 
 
-def _decode_approval_request(document: object) -> tuple[HermesEvent, ...] | None:
-    """Translate one approval request into its bounded public facts."""
+def _decode_approval_request(document: object) -> HermesEvent:
+    """Translate one approval request, or report that it cannot be read."""
     projected = _project_approval_request_object(document)
-    document = None
-    if projected is None:
-        return None
-    approval = _parse_approval_request(projected)
-    projected = None
-    if approval is None:
-        return None
-    return (approval,)
+    approval = None if projected is None else _parse_approval_request(projected)
+    return _unreadable_approval(document) if approval is None else approval
 
 
 def _decode_application_record(  # noqa: C901, PLR0911 - invalid wire shapes exit locally
@@ -220,6 +221,8 @@ def _decode_application_record(  # noqa: C901, PLR0911 - invalid wire shapes exi
     if event_name not in _KNOWN_EVENT_NAMES:
         return ()
     valid_json, document = _load_json_safely(data)
+    if event_name == _APPROVAL_EVENT_NAME:
+        return (_decode_approval_request(document),)
     if not valid_json:
         return None
     if event_name == "hermes.tool.progress":
@@ -238,8 +241,6 @@ def _decode_application_record(  # noqa: C901, PLR0911 - invalid wire shapes exi
                 status=ToolProgressStatus(progress.status),
             ),
         )
-    if event_name == "approval.request":
-        return _decode_approval_request(document)
 
     projected = _project_chat_chunk_object(document)
     document = None
@@ -288,14 +289,20 @@ class _SSEDecoder:
 
     def __init__(self) -> None:
         self._utf8_decoder = codecs.getincrementaldecoder("utf-8")(errors="strict")
-        self._line_chars: list[str] = []
+        self._line_parts: list[str] = []
         self._raw_line_bytes = 0
-        self._text_previous_cr = False
+        self._previous_cr = False
         self._data_lines: list[str] = []
         self._data_chars = 0
         self._event_name: str | None = None
         self._comment_seen = False
         self._record_touched = False
+        self._record_bytes = 0
+        # The approval limit applies, because that name came before any data.
+        self._approval_limit = False
+        # The record has passed a limit that applies to every other event.
+        self._over_ordinary_limit = False
+        self._discard_reason: UnreadableApprovalReason | None = None
         self._pending_terminal: TerminalEvent | None = None
         self._done_seen = False
         self._failed = False
@@ -312,13 +319,17 @@ class _SSEDecoder:
         self._event_name = None
         self._comment_seen = False
         self._record_touched = False
+        self._record_bytes = 0
+        self._approval_limit = False
+        self._over_ordinary_limit = False
+        self._discard_reason = None
 
     def scrub(self) -> None:
         """Discard every raw-input-bearing state field before public failure."""
         self._clear_record()
-        self._line_chars = []
+        self._line_parts = []
         self._raw_line_bytes = 0
-        self._text_previous_cr = False
+        self._previous_cr = False
         self._pending_terminal = None
         self._done_seen = False
 
@@ -326,6 +337,24 @@ class _SSEDecoder:
         """Mark an expected protocol failure after clearing decoded state."""
         self.scrub()
         self._failed = True
+
+    def _discard(self, reason: UnreadableApprovalReason) -> None:
+        """Drop an approval request, and skip what is left of it unread."""
+        self._data_lines = []
+        self._line_parts = []
+        self._utf8_decoder.reset()
+        self._discard_reason = reason
+
+    def _reject_encoding(self) -> None:
+        """Refuse bytes that are not UTF-8 without losing an approval's turn."""
+        if self._event_name == _APPROVAL_EVENT_NAME:
+            self._discard(UnreadableApprovalReason.MALFORMED)
+        else:
+            self._fail()
+
+    def _over_approval_limit(self) -> bool:
+        """Report whether an approval request has used up its own limit."""
+        return self._approval_limit and self._record_bytes > MAX_APPROVAL_EVENT_BYTES
 
     def _events_for_data(self) -> tuple[HermesEvent, ...] | None:
         """Translate joined record data or return a sanitized failure sentinel."""
@@ -359,7 +388,9 @@ class _SSEDecoder:
 
     def _dispatch_record(self) -> tuple[HermesEvent, ...]:
         """Dispatch one complete record and reset its framing state."""
-        if self._data_lines:
+        if self._discard_reason is not None:
+            events = (UnreadableApprovalEvent(reason=self._discard_reason),)
+        elif self._data_lines:
             events = self._events_for_data()
         elif self._comment_seen:
             events = (KeepaliveEvent(),)
@@ -396,56 +427,78 @@ class _SSEDecoder:
         if field == "data":
             next_size = self._data_chars + len(value) + bool(self._data_lines)
             if next_size > MAX_EVENT_DATA_CHARS:
-                self._fail()
-                return ()
+                if not self._approval_limit:
+                    self._fail()
+                    return ()
+                self._over_ordinary_limit = True
             self._data_lines.append(value)
             self._data_chars = next_size
         elif field == "event":
             self._event_name = value
+            self._approval_limit = value == _APPROVAL_EVENT_NAME and (
+                self._approval_limit or not self._data_lines
+            )
+            if self._over_ordinary_limit and not self._approval_limit:
+                self._fail()
         return ()
 
-    def _consume_text(self, text: str) -> Iterator[HermesEvent]:
-        """Frame decoded text while preserving CR/LF/CRLF boundaries."""
-        for char in text:
-            if self._text_previous_cr:
-                self._text_previous_cr = False
-                if char == "\n":
-                    continue
-            if char == "\r":
-                yield from self._consume_line("".join(self._line_chars))
-                self._line_chars = []
-                self._text_previous_cr = True
-            elif char == "\n":
-                yield from self._consume_line("".join(self._line_chars))
-                self._line_chars = []
-            else:
-                self._line_chars.append(char)
+    def _extend_line(self, data: bytes) -> None:
+        """Add bytes to the current line, or only count them while discarding."""
+        self._raw_line_bytes += len(data)
+        self._record_bytes += len(data)
+        if self._discard_reason is not None:
+            return
+        if self._over_approval_limit():
+            self._discard(UnreadableApprovalReason.TOO_LARGE)
+            return
+        if self._raw_line_bytes > MAX_PENDING_BYTES:
+            if not self._approval_limit:
+                self._fail()
+                return
+            self._over_ordinary_limit = True
+        valid_utf8, text = _decode_utf8_safely(self._utf8_decoder, data, final=False)
+        if valid_utf8:
+            self._line_parts.append(text)
+        else:
+            self._reject_encoding()
+
+    def _end_line(self) -> tuple[HermesEvent, ...]:
+        """Finish one line. A blank line completes the record."""
+        blank = not self._raw_line_bytes
+        self._raw_line_bytes = 0
+        self._record_bytes += 1
+        if self._discard_reason is None:
+            if self._over_approval_limit():
+                self._discard(UnreadableApprovalReason.TOO_LARGE)
+            elif not _decode_utf8_safely(self._utf8_decoder, b"", final=True)[0]:
+                self._reject_encoding()
+        if self._failed:
+            return ()
+        if self._discard_reason is not None:
+            return self._dispatch_record() if blank else ()
+        line = "".join(self._line_parts)
+        self._line_parts = []
+        return self._consume_line(line)
 
     def consume_chunk(self, chunk: object) -> Iterator[HermesEvent]:
-        """Consume one bounded raw transport chunk."""
+        """Consume one raw transport chunk, preserving CR/LF/CRLF boundaries."""
         if not isinstance(chunk, bytes):
             self._fail()
             return
 
-        for value in chunk:
+        for match in _LINE_PARTS.finditer(chunk):
+            part = match.group()
+            completes_crlf = self._previous_cr and part == b"\n"
+            self._previous_cr = part == b"\r"
+            if completes_crlf:
+                # A record that the CR completed has already been dispatched.
+                self._record_bytes += self._record_touched
+            elif part in (b"\r", b"\n"):
+                yield from self._end_line()
+            else:
+                self._extend_line(part)
             if self._failed:
                 return
-            if value in (_CR, _LF):
-                self._raw_line_bytes = 0
-            else:
-                self._raw_line_bytes += 1
-                if self._raw_line_bytes > MAX_PENDING_BYTES:
-                    self._fail()
-                    return
-            valid_utf8, decoded = _decode_utf8_safely(
-                self._utf8_decoder,
-                bytes((value,)),
-                final=False,
-            )
-            if not valid_utf8:
-                self._fail()
-                return
-            yield from self._consume_text(decoded)
 
     def finalize(self) -> TerminalEvent | None:
         """Return a terminal or a sanitized failure sentinel after validation."""
@@ -453,7 +506,7 @@ class _SSEDecoder:
         if not valid_utf8:
             self._fail()
             return None
-        if self._line_chars or self._record_touched:
+        if self._line_parts or self._record_touched:
             self._fail()
             return None
         if self._pending_terminal is None:

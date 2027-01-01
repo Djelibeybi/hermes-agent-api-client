@@ -719,16 +719,16 @@
         "hermes.status is a named event outside the client contract",
         "reasoning_content is an additive delta member",
         "approval.request carries the completion identifier as run_id",
-        "prompt, command, and status text are ignored canaries rather than public facts"
+        "the prompt and command are public facts, and status and reasoning text are ignored canaries"
       ]
     },
     {
       "path": "chat_completions/approval_request.sse",
-      "sha256": "87a5603ca35537be7b315e03b102c9647bfe7f3b8df5d8679487a3edf94fade9",
+      "sha256": "fca10f273ab65d89e3a5fe970544aa9e3c0f2d66d13ff526c6d72aea3d9398a4",
       "hermes_release": "v1.1.2",
       "source_commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
       "evidence_date": "2027-01-01",
-      "purpose": "Complete approval frame with its request identifier, execution generation, and every optional prompt member, followed by a resumed answer.",
+      "purpose": "Complete approval frame with its request identifier, execution generation, and every optional prompt member except edit, followed by a resumed answer.",
       "fixture_kind": "chat-completions-sse",
       "evidence_kind": "tag-source-derived",
       "source_refs": [
@@ -767,6 +767,33 @@
           "line_end": 1273,
           "anchor_sha256": "91b6d58aa1e32ff698016058e919d6c06c2cdad5a614d26c301abefa7d680603",
           "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server_openai_routes.py#L1177-L1273"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "tui_gateway/contracts/common.py",
+          "line_start": 256,
+          "line_end": 302,
+          "anchor_sha256": "b489edc3d46934bb67018e06a0d07ecdb0c545849f69963a2bcefaa9b080dcf0",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/tui_gateway/contracts/common.py#L256-L302"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "tools/connectors/effects.py",
+          "line_start": 148,
+          "line_end": 157,
+          "anchor_sha256": "e319a10f9eb2396cfb41118fed4ccb02b2ab2d4efc0cd1bf6df0ea7409985f3f",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/tools/connectors/effects.py#L148-L157"
+        },
+        {
+          "repository": "https://github.com/NousResearch/hermes-agent",
+          "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66",
+          "path": "approval/boundary.py",
+          "line_start": 189,
+          "line_end": 210,
+          "anchor_sha256": "011e3a10204c9db5be8f132bb188aacbb9dd560efabda24b869f7b419c7bd085",
+          "url": "https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/approval/boundary.py#L189-L210"
         }
       ],
       "reproduction": {
@@ -786,7 +813,8 @@
         "approval.request carries request_id and an integer execution_generation",
         "the description keeps its newline and tab",
         "all four v1.1.2 choices are offered",
-        "command, effect, file diff, and session values are canaries that must not become public facts"
+        "every display member becomes a public fact, and the session value is a canary that must not",
+        "edit is left out because Hermes then offers only once and deny"
       ]
     },
     {

@@ -220,7 +220,13 @@ def test_public_exports_are_exact() -> None:
     import hermes_agent_api_client  # noqa: PLC0415
 
     assert set(hermes_agent_api_client.__all__) == {
+        "ApprovalBoundary",
+        "ApprovalBoundaryMounts",
+        "ApprovalBoundaryNetwork",
         "ApprovalChoice",
+        "ApprovalEffect",
+        "ApprovalFileDiff",
+        "ApprovalJob",
         "ApprovalRequestEvent",
         "AssistantDeltaEvent",
         "HermesAgentApiClient",
@@ -241,6 +247,8 @@ def test_public_exports_are_exact() -> None:
         "TerminalOutcome",
         "ToolProgressEvent",
         "ToolProgressStatus",
+        "UnreadableApprovalEvent",
+        "UnreadableApprovalReason",
         "UsageEvent",
         "__version__",
     }
