@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.6.0 (2027-01-01)
+
+### Features
+
+- **client**: Expose the full approval request
+  ([`aecd68b`](https://github.com/Djelibeybi/hermes-agent-api-client/commit/aecd68bc34f91d474eee8ca95929ea1f30f8da0b))
+
+
 ## v0.5.1 (2026-12-31)
 
 ### Bug Fixes
