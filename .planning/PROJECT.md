@@ -26,7 +26,7 @@ Python consumers can use a typed, bounded, secret-safe asynchronous client for t
 - Authenticated `GET /v1/capabilities`
 - Authenticated `GET /v1/toolsets`, limited to toolset names, states, and tool names
 - Streaming `POST /v1/chat/completions`
-- Tool-approval events and one-use answers through `POST /v1/runs/{run_id}/approval`
+- Complete tool-approval requests, a signal for unreadable ones, and one-use answers through `POST /v1/runs/{run_id}/approval`
 - Validated per-request Hermes session headers
 - Correlated tool-progress lifecycle events
 - Safe terminal partial-state and failure metadata
@@ -57,7 +57,8 @@ Python consumers can use a typed, bounded, secret-safe asynchronous client for t
 - ✓ Independently optional, strictly validated session ID and session key headers with no caller or client state mutation, no session-value leakage on any exit path, and no change to injected-client ownership. Shipped in PR #7 (v0.3.1) and validated with characterisation and mutation evidence in Phase 3: Session Header Safety. Pre-iteration frame retention is a documented boundary (D-02, `q2-document-boundary`).
 
 - ✓ Toolset discovery that retains only names, states, and tool names, and leaves repeated toolset names for the consumer to detect — validated against Hermes v1.1.2 source
-- ✓ Complete, secret-safe approval events with path-safe identifiers. Descriptions keep newlines and tabs, are never shortened, and are bounded only by the stream's event limit, because Hermes v1.1.2 sends descriptions longer than 1,024 characters — validated against Hermes v1.1.2 source
+- ✓ Complete, secret-safe approval events with path-safe identifiers. Every field that Hermes v1.1.2 sends for display is exposed complete and unaltered, and any other field is named — validated against Hermes v1.1.2 source
+- ✓ Approval requests of up to 1,048,576 bytes. A malformed or larger request becomes an event that leaves the stream usable, and every other event keeps its limits
 - ✓ One-use approval answers that are validated before dispatch and never repeated automatically — validated with mock and local socket transports
 
 ### Active
@@ -68,7 +69,6 @@ Python consumers can use a typed, bounded, secret-safe asynchronous client for t
 
 - Home Assistant identity derivation and memory policy — owned by `hermes-conversation`.
 - Arbitrary per-request headers — would expand the public transport surface beyond the approved contract.
-- Approval commands, effects, and file changes — the redacted description is the only prompt text exposed.
 - Tool arguments, results, labels, raw payloads, and raw upstream error text — excluded to preserve the bounded, secret-safe public boundary.
 
 ## Evolution
@@ -89,4 +89,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2027-01-01 after adding toolset discovery and tool approvals*
+*Last updated: 2027-01-01 after adding the full approval request*

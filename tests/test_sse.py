@@ -1604,6 +1604,7 @@ async def test_terminal_metadata_is_root_scoped_and_additive_data_is_discarded()
             (
                 ApprovalRequestEvent(
                     run_id="chatcmpl-interim-events",
+                    command="raw-command-canary",
                     description="raw-description-canary",
                     choices=(ApprovalChoice.ONCE, ApprovalChoice.DENY),
                 ),
@@ -2224,18 +2225,17 @@ async def test_unknown_named_events_alone_never_complete_a_stream() -> None:
 
 
 @pytest.mark.asyncio
-async def test_approval_request_exposes_only_its_approved_facts() -> None:
-    """The prompt is visible without its command or any other frame member."""
+async def test_approval_request_exposes_only_its_display_facts() -> None:
+    """Bookkeeping values stay hidden, and an unknown member is only named."""
     record = _data_record(
         {
-            "command": "private-command",
+            "command": "unlock",
             "description": "Unlock the front door",
             "event": "approval.request",
             "run_id": "chatcmpl-approval-001",
             "request_id": "request-001",
             "execution_generation": 2,
             "allow_session": False,
-            "effect": {"action": "private-action"},
             "future": "private-future",
             "timestamp": 1798425600.0,
             "session_id": "private-session",
@@ -2251,8 +2251,10 @@ async def test_approval_request_exposes_only_its_approved_facts() -> None:
             run_id="chatcmpl-approval-001",
             request_id="request-001",
             execution_generation=2,
+            command="unlock",
             description="Unlock the front door",
             choices=(ApprovalChoice.ONCE, ApprovalChoice.DENY),
+            unrecognised_fields=("future",),
         ),
         AssistantDeltaEvent(text="done"),
         TerminalEvent(outcome=TerminalOutcome.SUCCESS),

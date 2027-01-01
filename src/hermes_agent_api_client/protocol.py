@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+import json
+import unicodedata
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated, ClassVar, Literal, Never, cast
@@ -17,13 +19,22 @@ from pydantic import (
 )
 
 from .models import (
+    ApprovalBoundary,
+    ApprovalBoundaryMounts,
+    ApprovalBoundaryNetwork,
     ApprovalChoice,
+    ApprovalEffect,
+    ApprovalFileDiff,
+    ApprovalJob,
     ApprovalRequestEvent,
     FailureCategory,
     HermesCapabilities,
     HermesToolset,
     HermesToolsets,
+    UnreadableApprovalEvent,
+    UnreadableApprovalReason,
     _require_lifecycle_text,  # pyright: ignore[reportPrivateUsage]
+    _require_path_segment,  # pyright: ignore[reportPrivateUsage]
 )
 
 
@@ -201,9 +212,6 @@ def _last_member_value(value: _JsonObjectPairs, member_name: str) -> object:
 
 
 _TOOL_PROGRESS_MEMBERS = frozenset(("toolCallId", "tool", "status"))
-_APPROVAL_REQUEST_MEMBERS = frozenset(
-    ("run_id", "request_id", "execution_generation", "description", "choices")
-)
 _TOOLSET_LISTING_MEMBERS = frozenset(("object", "platform", "data"))
 _TOOLSET_MEMBERS = frozenset(("name", "enabled", "configured", "tools"))
 _CHAT_CHUNK_MEMBERS = frozenset(("choices", "usage"))
@@ -340,43 +348,225 @@ _APPROVAL_CHOICES: Mapping[str, ApprovalChoice] = {
 
 
 def _project_approval_choices(value: object) -> object:
-    """Keep the offered one-use answers and drop every other array element."""
-    if not isinstance(value, list):
-        return _PROJECTION_FAILURE
+    """Keep the offered one-use answers and drop every other array element.
+
+    A value that is not an array is left for the event model to refuse.
+    """
+    if not isinstance(value, tuple):
+        return value
     return tuple(
         _APPROVAL_CHOICES[item]
-        for item in cast("list[object]", value)
+        for item in cast("tuple[object, ...]", value)
         if isinstance(item, str) and item in _APPROVAL_CHOICES
     )
 
 
-def _project_present_member(value: object) -> object:
-    """Refuse an explicit null where only omission means absence."""
-    return _PROJECTION_FAILURE if value is None else _materialize_member(value)
-
-
-_APPROVAL_REQUEST_NESTED: Mapping[str, _JsonProjector] = {
-    "request_id": _project_present_member,
-    "execution_generation": _project_present_member,
-    "choices": _project_approval_choices,
+# The approval members this client reads, by the dotted path of their object.
+# Array items share the path of their array.
+_APPROVAL_MEMBERS: Mapping[str, frozenset[str]] = {
+    "": frozenset(
+        (
+            "run_id",
+            "request_id",
+            "execution_generation",
+            "description",
+            "choices",
+            "approval_kind",
+            "command",
+            "why",
+            "effect",
+            "file_diff",
+            "jobs",
+            "runs_on",
+            "boundary",
+            "edit",
+            "timeout_s",
+        )
+    ),
+    "effect": frozenset(ApprovalEffect.model_fields),
+    "file_diff": frozenset(ApprovalFileDiff.model_fields),
+    "jobs": frozenset(ApprovalJob.model_fields),
+    "boundary": frozenset(ApprovalBoundary.model_fields),
+    "boundary.mounts": frozenset(ApprovalBoundaryMounts.model_fields),
+    "boundary.network": frozenset(ApprovalBoundaryNetwork.model_fields),
 }
+# Hermes types these members as nullable, so null carries no more than omission.
+_APPROVAL_NULL_IS_OMITTED = frozenset(
+    (
+        "approval_kind",
+        "command",
+        "why",
+        "effect",
+        "file_diff",
+        "jobs",
+        "runs_on",
+        "boundary",
+        "boundary.mounts.paths",
+        "edit",
+        "timeout_s",
+    )
+)
+# Known top-level members that hold nothing a person needs to see.
+_APPROVAL_IGNORED_MEMBERS = frozenset(
+    (
+        "event",
+        "timestamp",
+        "session_id",
+        "pattern_key",
+        "pattern_keys",
+        "allow_session",
+        "allow_permanent",
+        "smart_denied",
+        "rule_proposal",
+        "optional",
+        "created_at",
+        "deadline_at",
+        "remaining_s",
+    )
+)
+_MAX_UNRECOGNISED_NAMES = 50
+_MAX_UNRECOGNISED_NAME_LENGTH = 128
+# Indentation multiplies nested data, so the rendered edit has its own limit.
+_MAX_EDIT_JSON_CHARS = 8_388_608
+
+
+def _member_path(path: str, name: str) -> str:
+    """Name one member by its dotted path from the top of the request."""
+    return f"{path}.{name}" if path else name
+
+
+def _project_approval_value(value: object, path: str) -> object:
+    """Keep the members read at this path, and turn arrays into tuples.
+
+    An object at any other path stays a pair node, which no text or number field
+    accepts. A repeated member is ambiguous, so it refuses the whole request.
+    """
+    if isinstance(value, list):
+        items = cast("list[object]", value)
+        return tuple([_project_approval_value(item, path) for item in items])
+    if not isinstance(value, _JsonObjectPairs) or path not in _APPROVAL_MEMBERS:
+        return value
+    projected: dict[str, object] = {}
+    for name, member_value in value.pairs:
+        if name not in _APPROVAL_MEMBERS[path]:
+            continue
+        if name in projected:
+            raise _DuplicateJsonMemberError
+        projected[name] = _project_approval_value(
+            member_value, _member_path(path, name)
+        )
+    return {
+        name: member
+        for name, member in projected.items()
+        if member is not None
+        or _member_path(path, name) not in _APPROVAL_NULL_IS_OMITTED
+    }
+
+
+def _unrecognised_approval_members(value: object, path: str) -> Iterator[str]:
+    """Yield the dotted name of each member that is neither read nor ignored."""
+    if isinstance(value, list):
+        for item in cast("list[object]", value):
+            yield from _unrecognised_approval_members(item, path)
+    if not isinstance(value, _JsonObjectPairs):
+        return
+    for name, member_value in value.pairs:
+        dotted = _member_path(path, name)
+        if name not in _APPROVAL_MEMBERS[path]:
+            if path or name not in _APPROVAL_IGNORED_MEMBERS:
+                yield dotted
+        elif dotted in _APPROVAL_MEMBERS:
+            yield from _unrecognised_approval_members(member_value, dotted)
+
+
+def _clean_member_name(name: str) -> str:
+    """Bound one member name and replace what cannot be shown or encoded."""
+    return "".join(
+        "\N{REPLACEMENT CHARACTER}"
+        if unicodedata.category(char) in {"Cc", "Cs"}
+        else char
+        for char in name[:_MAX_UNRECOGNISED_NAME_LENGTH]
+    )
+
+
+def _unrecognised_approval_fields(value: object) -> tuple[str, ...]:
+    """List bounded unrecognised names, marking any that did not fit."""
+    distinct = set(_unrecognised_approval_members(value, ""))
+    names = sorted(map(_clean_member_name, distinct))
+    if len(names) > _MAX_UNRECOGNISED_NAMES:
+        names[_MAX_UNRECOGNISED_NAMES:] = ["..."]
+    return tuple(names)
+
+
+def _render_approval_edit(value: object) -> str | None:
+    """Render one edit object as complete indented JSON, or report a failure."""
+    if not isinstance(value, _JsonObjectPairs):
+        return None
+    encoder = json.JSONEncoder(ensure_ascii=False, indent=2)
+    parts: list[str] = []
+    size = 0
+    for part in encoder.iterencode(_materialize_json_value(value)):
+        size += len(part)
+        if size > _MAX_EDIT_JSON_CHARS:
+            return None
+        parts.append(part)
+    return "".join(parts)
 
 
 def _project_approval_request_object(  # pyright: ignore[reportUnusedFunction]
     value: object,
 ) -> dict[str, object] | None:
-    """Project the unique approved approval facts and discard all other data."""
+    """Project the members an approval event shows, and name all other members."""
     if not isinstance(value, _JsonObjectPairs):
         return None
-
-    projected = _project_approved_members(
-        value,
-        _APPROVAL_REQUEST_MEMBERS,
-        _APPROVAL_REQUEST_NESTED,
-    )
-    if projected is _PROJECTION_FAILURE:
+    try:
+        projected = cast("dict[str, object]", _project_approval_value(value, ""))
+        projected["unrecognised_fields"] = _unrecognised_approval_fields(value)
+        if "edit" in projected:
+            projected["edit_json"] = _render_approval_edit(projected.pop("edit"))
+            if projected["edit_json"] is None:
+                return None
+    except (RecursionError, _DuplicateJsonMemberError):
         return None
-    return cast("dict[str, object]", projected)
+    # A null identifier is malformed: only omission means that there is none.
+    if any(projected.get(name, "") is None for name in _APPROVAL_IDENTIFIERS):
+        return None
+    if "approval_kind" in projected:
+        projected["kind"] = projected.pop("approval_kind")
+    projected["choices"] = _project_approval_choices(projected.get("choices"))
+    return projected
+
+
+def _require_execution_generation(value: object) -> int:
+    """Require an exact non-negative integer without retaining rejected values."""
+    if type(value) is not int or value < 0:
+        raise ValueError
+    return value
+
+
+_APPROVAL_IDENTIFIERS: Mapping[str, Callable[[object], object]] = {
+    "run_id": _require_path_segment,
+    "request_id": _require_path_segment,
+    "execution_generation": _require_execution_generation,
+}
+
+
+def _unreadable_approval(  # pyright: ignore[reportUnusedFunction]
+    value: object,
+) -> UnreadableApprovalEvent:
+    """Report a malformed approval with each identifier that is safe to use."""
+    identifiers: dict[str, object] = {}
+    if isinstance(value, _JsonObjectPairs):
+        for name, require in _APPROVAL_IDENTIFIERS.items():
+            if _has_duplicate_member(value, name):
+                continue
+            try:
+                identifiers[name] = require(_last_member_value(value, name))
+            except ValueError:
+                continue
+    return UnreadableApprovalEvent.model_validate(
+        {"reason": UnreadableApprovalReason.MALFORMED, **identifiers}
+    )
 
 
 def _project_chat_chunk_object(  # pyright: ignore[reportUnusedFunction]
